@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Settings of the AI Launcher, shared by the shell extension (shortcut,
+     preferences window) and the launcher program (~/.local/bin/ai-launcher),
+     which follows changes live. -->
+<schemalist>
+  <enum id="org.gnome.shell.extensions.ai-launcher.terminal">
+    <value nick="ptyxis" value="0"/>
+    <value nick="gnome-terminal" value="1"/>
+    <value nick="kgx" value="2"/>
+  </enum>
+  <enum id="org.gnome.shell.extensions.ai-launcher.tabs-enter-action">
+    <value nick="open" value="0"/>
+    <value nick="gather" value="1"/>
+    <value nick="ask" value="2"/>
+  </enum>
+
+  <schema id="org.gnome.shell.extensions.ai-launcher"
+          path="/org/gnome/shell/extensions/ai-launcher/">
+
+    <!-- Apps -->
+    <key name="apps" type="as">
+      <default>[]</default>
+      <summary>Apps in the launcher</summary>
+      <description>Desktop file ids in the order shown, plus "claude-code" for the Claude Code terminal tile. Empty: every installed app whose name matches detect-names, then Claude Code.</description>
+    </key>
+    <key name="detect-names" type="as">
+      <default>["ChatGPT", "Claude", "Gemini", "Grok", "Perplexity", "Copilot", "Mistral", "Le Chat", "DeepSeek", "NotebookLM", "Meta AI", "Poe", "Cursor"]</default>
+      <summary>Names used to find AI apps</summary>
+      <description>When "apps" is empty, installed apps whose name contains one of these are shown, in this order.</description>
+    </key>
+
+    <!-- Claude Code -->
+    <key name="claude-code-command" type="s">
+      <default>"claude"</default>
+      <summary>Command the Claude Code tile runs</summary>
+    </key>
+    <key name="claude-code-directory" type="s">
+      <default>""</default>
+      <summary>Folder Claude Code starts in</summary>
+      <description>Empty: the home folder. "~" is expanded.</description>
+    </key>
+    <key name="terminal" enum="org.gnome.shell.extensions.ai-launcher.terminal">
+      <default>"ptyxis"</default>
+      <summary>Terminal for Claude Code</summary>
+    </key>
+
+    <!-- Opening -->
+    <key name="toggle-shortcut" type="as">
+      <default><![CDATA[['<Super><Alt>a']]]></default>
+      <summary>Shortcut that opens and closes the launcher</summary>
+    </key>
+    <key name="tabs-shortcut" type="as">
+      <default><![CDATA[['<Super><Shift>a']]]></default>
+      <summary>Shortcut that opens and closes tab search</summary>
+    </key>
+    <key name="tabs-enter-action" enum="org.gnome.shell.extensions.ai-launcher.tabs-enter-action">
+      <default>"open"</default>
+      <summary>What Enter does in Tab Search with multiple matches</summary>
+      <description>open: opens the top match (Ctrl+Enter gathers). gather: moves all matching tabs into one new Chrome window. ask: asks for confirmation before gathering.</description>
+    </key>
+    <key name="tabs-columns" type="i">
+      <range min="0" max="6"/>
+      <default>0</default>
+      <summary>Columns in Tab Search grid</summary>
+      <description>0 chooses automatically for the current monitor (3 to 5). 3 to 6 fixes the column count.</description>
+    </key>
+    <key name="tabs-highlight-playing" type="b">
+      <default>true</default>
+      <summary>Highlight playing tab in Tab Search</summary>
+    </key>
+    <key name="tabs-show-yt-stats" type="b">
+      <default>true</default>
+      <summary>Show YouTube view and like counts on cards</summary>
+    </key>
+    <key name="keep-resident" type="b">
+      <default>true</default>
+      <summary>Keep the launcher loaded</summary>
+      <description>Opens instantly, at the cost of keeping the program in memory while hidden.</description>
+    </key>
+
+    <!-- Window previews -->
+    <key name="show-previews" type="b">
+      <default>true</default>
+      <summary>Show open windows above the apps</summary>
+    </key>
+    <key name="hover-delay" type="i">
+      <range min="0" max="1000"/>
+      <default>120</default>
+      <summary>Pointer rest time before an app's windows are shown (ms)</summary>
+    </key>
+
+    <!-- Appearance -->
+    <key name="show-search" type="b">
+      <default>true</default>
+      <summary>Search bar under the apps</summary>
+      <description>Type to search apps, open windows, Chrome tabs (tab-search) and Claude Code conversations and project folders.</description>
+    </key>
+    <key name="show-number-hints" type="b">
+      <default>true</default>
+      <summary>Show 1–9 under the apps</summary>
+    </key>
+    <key name="panel-opacity" type="d">
+      <range min="0.3" max="1.0"/>
+      <default>0.74</default>
+      <summary>Tint opacity</summary>
+      <description>How dark the panel and the preview strip are. Lower lets more of what is behind show through.</description>
+    </key>
+    <key name="screen-dim" type="d">
+      <range min="0.0" max="0.6"/>
+      <default>0.0</default>
+      <summary>Dim the screen behind the launcher</summary>
+    </key>
+
+    <!-- Glass (drawn by the shell extension) -->
+    <key name="glass-blur" type="b">
+      <default>true</default>
+      <summary>Blur what is behind the launcher</summary>
+    </key>
+    <key name="glass-blur-radius" type="i">
+      <range min="1" max="100"/>
+      <default>36</default>
+      <summary>Blur strength (px)</summary>
+    </key>
+    <key name="glass-edges" type="b">
+      <default>true</default>
+      <summary>Liquid glass edges</summary>
+      <description>The rim bends what is behind it, with a thin specular highlight.</description>
+    </key>
+    <key name="glass-edge-strength" type="d">
+      <range min="0.0" max="1.0"/>
+      <default>0.6</default>
+      <summary>Strength of the glass edges</summary>
+    </key>
+    <key name="glass-vibrancy" type="d">
+      <range min="1.0" max="2.0"/>
+      <default>1.4</default>
+      <summary>Colour vibrancy behind the glass</summary>
+      <description>Saturation of what shows through: 1 keeps the colours as they are.</description>
+    </key>
+  </schema>
+</schemalist>

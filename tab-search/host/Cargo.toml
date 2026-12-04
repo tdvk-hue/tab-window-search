@@ -1,0 +1,11 @@
+[package]
+name = "tab-search-host"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Chrome native-messaging host: validates every frame and relays it to tab-searchd"
+
+[dependencies]
+tab-search-proto = { path = "../proto" }
+tab-search-harden = { path = "../harden" }
+serde_json = "1"

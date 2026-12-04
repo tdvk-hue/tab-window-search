@@ -1,0 +1,21 @@
+# A filtered view of the session D-Bus for tab-searchd: it can talk to the
+# keyring (org.freedesktop.secrets) and nothing else. Without this, the
+# sandboxed daemon could reach any session service, e.g. ask systemd to start
+# a program outside its sandbox. Same tool Flatpak uses (xdg-dbus-proxy).
+[Unit]
+Description=tab-search: filtered session bus for tab-searchd (keyring only)
+PartOf=tab-searchd.service
+
+[Service]
+Type=simple
+RuntimeDirectory=tab-search-bus
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/xdg-dbus-proxy unix:path=%t/bus %t/tab-search-bus/bus --filter --talk=org.freedesktop.secrets
+# Dependents start only once the socket exists.
+ExecStartPost=/bin/sh -c 'for i in $(seq 100); do [ -S %t/tab-search-bus/bus ] && exit 0; sleep 0.05; done; exit 1'
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+LimitCORE=0

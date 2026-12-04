@@ -1,0 +1,11 @@
+[package]
+name = "ai-launcher"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# What the pop-ups on this PC share (resident app, glass, look): ../../shared/README.md
+shell-kit = { path = "../../shared/shell-kit" }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_20"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
+# The release profile is in the workspace Cargo.toml (../../Cargo.toml).

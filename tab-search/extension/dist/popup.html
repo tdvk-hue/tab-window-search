@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>tab-search</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <input id="q" type="search" placeholder="Search everything in your open tabs" autocomplete="off" spellcheck="false" aria-label="Search open tabs">
+</header>
+<div id="banner" class="banner" hidden>
+  <span>Allow tab-search to read the text of pages, so you can search more than titles. It stays on this computer.</span>
+  <button id="allow" type="button">Allow</button>
+</div>
+<div id="note" class="note" hidden></div>
+<ul id="results" role="listbox" aria-label="Matching tabs"></ul>
+<footer>
+  <span id="count"></span>
+  <span class="actions">
+    <button id="forget" type="button" title="Never index the site in the current tab, and delete what is indexed for it">Don't index this site</button>
+    <button id="pause" type="button">Pause indexing</button>
+  </span>
+</footer>
+<script src="popup.js"></script>
+</body>
+</html>

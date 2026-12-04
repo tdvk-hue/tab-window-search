@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "tab-search",
+  "short_name": "tab-search",
+  "version": "0.1.0",
+  "description": "Search the full text of your open tabs. Everything stays on this computer: no network access, no tracking.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs2DZenvfTUE2iXOed/TsReuhPlbxE8OxO2Pz4qelQuNLwP1mr7uT3zp77/DlGt/JEXJVVsoHcWSxjcJvVC7B4rcM8XWTcsX0aNuEgkuzcMm1fw2QvAZ/seOTSOwoKsYmqo/R7DQAcoVgi9mmvVLFKExBKIr1N3J9+3IvI0gYyPFpssAHzym8UcX5RzKK4ZJw5+IFa9chNbaR+0YsqILqXtN0nSvOrA4B6ji6d3UB3XVOp+1A2vhIRj+67bVvlDfwh6IibtL2QcF5G7cbDeegRNzCx0MGTOXFZQMTDuojLLo+p/AJz4Q/1AZgyV3uFu6jsk/zSnkJ5xDhwQeubo45JwIDAQAB",
+  "minimum_chrome_version": "120",
+  "incognito": "not_allowed",
+  "permissions": ["tabs", "scripting", "nativeMessaging", "favicon"],
+  "optional_host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Search open tabs (Alt+Shift+F)", "default_icon": { "16": "icon16.png", "32": "icon32.png" } },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+F" } } },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src https://i.ytimg.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+  }
+}

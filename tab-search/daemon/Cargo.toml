@@ -1,0 +1,29 @@
+[package]
+name = "tab-searchd"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Private full-text search over open Chrome tabs: sandboxed, no network, encrypted at rest"
+
+[dependencies]
+tab-search-proto = { path = "../proto" }
+tab-search-harden = { path = "../harden" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Same regex crate and features as the launcher (one copy in the lockfile).
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
+unicode-normalization = "0.1"
+# RustCrypto AEAD (XChaCha20-Poly1305), audited by NCC Group.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc", "getrandom"] }
+getrandom = "0.2"
+zeroize = "1"
+# Secret Service (GNOME Keyring) over the session bus; blocking API only.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+# zbus's thread pool. 1.7.0 never lets its idle thread exit (it wakes every
+# 500 ms forever after the keyring call); 1.6.1 ends it after 0.5 s idle.
+# Not used directly: this only pins the version.
+blocking = "=1.6.1"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

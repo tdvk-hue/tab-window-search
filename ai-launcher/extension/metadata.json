@@ -1,0 +1,12 @@
+{
+  "uuid": "tab-window-search@tdvk-hue",
+  "name": "Tab & Window Search",
+  "description": "Instant frosted-glass Chrome tab & GNOME window searcher with live previews, YouTube sorting, and AI app launcher (Super+Shift+A and Super+Alt+A).",
+  "url": "https://github.com/tdvk-hue/tab-window-search",
+  "shell-version": [
+    "50",
+    "51"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.ai-launcher",
+  "version-name": "2.0"
+}

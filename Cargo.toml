@@ -1,0 +1,31 @@
+# Tab & Window Search: live Chrome tab search, GNOME window previews, and frosted-glass launcher
+[workspace]
+resolver = "3"
+members = [
+    "shared/shell-kit",
+    "ai-launcher/launcher",
+    "tab-search/proto",
+    "tab-search/harden",
+    "tab-search/daemon",
+    "tab-search/host",
+    "tab-search/ui",
+    "tab-search/extension/content",
+    "tab-search/extension/worker",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"
+
+# The extension's WASM modules: smallest code (they are loaded into pages).
+[profile.release.package.tab-search-ext-content]
+opt-level = "z"
+[profile.release.package.tab-search-ext-worker]
+opt-level = "z"

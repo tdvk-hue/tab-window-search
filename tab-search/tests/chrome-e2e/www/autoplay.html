@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Video Autoplay Test Page</title></head>
+<body>
+<h1>Silent Unread Scan Test</h1>
+<p>This page contains unique text unreadvideocanary and a media element that tries to play automatically.</p>
+<video id="v" autoplay playsinline></video>
+<script>
+const v = document.getElementById('v');
+v.addEventListener('playing', () => { fetch('/played').catch(() => {}); });
+v.addEventListener('play', () => {
+    setTimeout(() => { if (!v.paused) fetch('/played').catch(() => {}); }, 50);
+});
+try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16; canvas.height = 16;
+    const ctx = canvas.getContext('2d');
+    if (ctx) { ctx.fillStyle = '#08f'; ctx.fillRect(0, 0, 16, 16); }
+    const stream = canvas.captureStream ? canvas.captureStream(1) : null;
+    if (stream) {
+        v.srcObject = stream;
+        v.play().catch(() => {});
+    }
+} catch {}
+</script>
+</body>
+</html>
