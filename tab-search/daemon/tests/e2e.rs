@@ -99,6 +99,7 @@ fn tab(id: i64, url: &str, title: &str) -> TabInfo {
         last_accessed: id as f64,
         incognito: false,
         audible: false,
+        muted: false,
         content_top: 0.0,
     }
 }
@@ -219,6 +220,21 @@ fn full_lifecycle() {
     let pushed: Reply = read_msg(&mut b.0).unwrap();
     assert!(matches!(pushed, Reply::CloseTab { tab_id: 2 }), "{pushed:?}");
     assert!(matches!(v.call(&Request::CloseTab { tab_id: 999 }).unwrap(), Reply::Error { ref code } if code == "unknown_tab"));
+
+    // --- set_muted, pause_all_media, and close_tabs push to browser
+    assert!(matches!(v.call(&Request::SetMuted { tab_id: 1, muted: true }).unwrap(), Reply::Ok));
+    let pushed: Reply = read_msg(&mut b.0).unwrap();
+    assert!(matches!(pushed, Reply::SetMuted { tab_id: 1, muted: true }), "{pushed:?}");
+    assert!(matches!(v.call(&Request::SetMuted { tab_id: 999, muted: false }).unwrap(), Reply::Error { ref code } if code == "unknown_tab"));
+
+    assert!(matches!(v.call(&Request::PauseAllMedia).unwrap(), Reply::Ok));
+    let pushed: Reply = read_msg(&mut b.0).unwrap();
+    assert!(matches!(pushed, Reply::PauseAllMedia), "{pushed:?}");
+
+    assert!(matches!(v.call(&Request::CloseTabs { tab_ids: vec![2, 999, 1, 2] }).unwrap(), Reply::Ok));
+    let pushed: Reply = read_msg(&mut b.0).unwrap();
+    assert!(matches!(&pushed, Reply::CloseTabs { tab_ids } if tab_ids == &[2, 1]), "{pushed:?}");
+    assert!(matches!(v.call(&Request::CloseTabs { tab_ids: vec![999] }).unwrap(), Reply::Error { ref code } if code == "unknown_tab"));
 
     // --- read_unread, host_permission & scan_progress
     assert!(matches!(b.send(Request::HostPermission { granted: false }), Reply::Ok));

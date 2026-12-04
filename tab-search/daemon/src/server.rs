@@ -378,6 +378,41 @@ impl Shared {
                     Reply::Error { code: "browser_not_connected".into() }
                 }
             }
+            CloseTabs { tab_ids } => {
+                let known: Vec<i64> = {
+                    let st = self.lock();
+                    let mut seen = std::collections::HashSet::new();
+                    tab_ids
+                        .into_iter()
+                        .filter(|id| st.window_of(*id).is_some() && seen.insert(*id))
+                        .take(GATHER_MAX)
+                        .collect()
+                };
+                if known.is_empty() {
+                    Reply::Error { code: "unknown_tab".into() }
+                } else if self.push_to_browser(&Reply::CloseTabs { tab_ids: known }) {
+                    Reply::Ok
+                } else {
+                    Reply::Error { code: "browser_not_connected".into() }
+                }
+            }
+            SetMuted { tab_id, muted } => {
+                let known = self.lock().window_of(tab_id).is_some();
+                if !known {
+                    Reply::Error { code: "unknown_tab".into() }
+                } else if self.push_to_browser(&Reply::SetMuted { tab_id, muted }) {
+                    Reply::Ok
+                } else {
+                    Reply::Error { code: "browser_not_connected".into() }
+                }
+            }
+            PauseAllMedia => {
+                if self.push_to_browser(&Reply::PauseAllMedia) {
+                    Reply::Ok
+                } else {
+                    Reply::Error { code: "browser_not_connected".into() }
+                }
+            }
             Gather { tab_ids } => {
                 let known: Vec<i64> = {
                     let st = self.lock();

@@ -83,10 +83,39 @@ entry.shell-search { margin: 0 4px 6px; }
   background-color: rgba(34, 197, 94, 0.22);
   border-color: rgba(134, 239, 172, 0.45);
 }
+.filter-pill.dupe.active {
+  background-color: rgba(245, 158, 11, 0.20);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+.pause-all-btn {
+  min-height: 24px; padding: 2px 10px; border-radius: 12px;
+  font-size: 11.5px; font-weight: 600;
+  color: rgba(255, 255, 255, 0.80);
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: none;
+}
+.pause-all-btn:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+.pause-all-btn.playing {
+  background-color: rgba(34, 197, 94, 0.18);
+  border-color: rgba(134, 239, 172, 0.42);
+  color: rgba(255, 255, 255, 0.96);
+}
+.pause-all-btn.playing:hover {
+  background-color: rgba(34, 197, 94, 0.30);
+  border-color: rgba(134, 239, 172, 0.68);
+  color: #ffffff;
+}
 .status-dot {
   min-width: 6px; min-height: 6px; border-radius: 3px;
 }
 .status-dot.playing { background-color: rgba(134, 239, 172, 0.92); }
+.status-dot.muted { background-color: rgba(148, 163, 184, 0.85); }
+.status-dot.dupe { background-color: rgba(251, 191, 36, 0.92); }
 .status-dot.started { background-color: rgba(248, 113, 113, 0.92); }
 progressbar.scan-progress { min-height: 3px; }
 progressbar.scan-progress trough {
@@ -140,6 +169,15 @@ progressbar.scan-progress progress {
   box-shadow: none;
 }
 .gather-btn:hover { background-color: rgba(255, 255, 255, 0.16); color: #ffffff; }
+.dedupe-btn {
+  min-height: 22px; padding: 1px 10px; border-radius: 10px;
+  font-size: 11.5px; font-weight: 600;
+  background-color: rgba(245, 158, 11, 0.22);
+  color: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  box-shadow: none;
+}
+.dedupe-btn:hover { background-color: rgba(245, 158, 11, 0.36); border-color: rgba(251, 191, 36, 0.65); color: #ffffff; }
 .yt-sort-group {
   background-color: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.09);
@@ -201,10 +239,37 @@ flowboxchild.card-playing .card-title { color: rgba(255, 255, 255, 0.96); }
 .placeholder-site { color: rgba(255, 255, 255, 0.35); font-size: 11.5px; }
 .card-snip { color: rgba(255, 255, 255, 0.62); font-size: 11.5px; }
 .audible-badge {
-  margin: 6px; padding: 2px 6px; border-radius: 6px;
+  min-height: 20px; margin: 6px; padding: 1px 7px; border-radius: 6px;
   background-color: rgba(10, 10, 12, 0.82);
-  border: 1px solid rgba(134, 239, 172, 0.28);
-  color: rgba(134, 239, 172, 0.95); font-size: 10.5px; font-weight: 600;
+  border: 1px solid rgba(134, 239, 172, 0.34);
+  color: rgba(134, 239, 172, 0.96); font-size: 10.5px; font-weight: 600;
+  box-shadow: none;
+}
+.audible-badge:hover {
+  background-color: rgba(34, 197, 94, 0.28);
+  border-color: rgba(134, 239, 172, 0.65);
+  color: #ffffff;
+}
+.audible-badge.muted {
+  border-color: rgba(148, 163, 184, 0.35);
+  color: rgba(226, 232, 240, 0.86);
+}
+.audible-badge.muted:hover {
+  background-color: rgba(148, 163, 184, 0.24);
+  border-color: rgba(226, 232, 240, 0.60);
+  color: #ffffff;
+}
+.dupe-badge {
+  min-height: 20px; margin: 6px; padding: 1px 7px; border-radius: 6px;
+  background-color: rgba(10, 10, 12, 0.82);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: rgba(253, 224, 71, 0.95); font-size: 10.5px; font-weight: 600;
+  box-shadow: none;
+}
+.dupe-badge:hover {
+  background-color: rgba(245, 158, 11, 0.30);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #ffffff;
 }
 .card-close {
   min-width: 22px; min-height: 22px; padding: 0; margin: 5px; border-radius: 11px;
@@ -317,6 +382,24 @@ enum Filter {
     All,
     YouTube,
     Audible,
+    Duplicates,
+}
+
+fn duplicate_extra_count(hits: &[Hit]) -> usize {
+    hits.iter().map(|h| h.duplicate_tab_ids.len()).sum()
+}
+
+fn duplicate_tab_ids_to_close(hits: &[Hit]) -> Vec<i64> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for h in hits {
+        for &id in &h.duplicate_tab_ids {
+            if seen.insert(id) {
+                out.push(id);
+            }
+        }
+    }
+    out
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -830,6 +913,10 @@ impl App {
                 open_preferences();
                 return glib::Propagation::Stop;
             }
+            if (key == gdk::Key::p || key == gdk::Key::P) && state.contains(gdk::ModifierType::CONTROL_MASK) {
+                this.pause_all_media();
+                return glib::Propagation::Stop;
+            }
             let no_mods = !state.intersects(
                 gdk::ModifierType::CONTROL_MASK
                     | gdk::ModifierType::ALT_MASK
@@ -905,9 +992,9 @@ impl App {
             return;
         }
         let hint = match tabs_enter_action() {
-            TabsEnterAction::Open => "Enter open · Ctrl+Enter gather · Del / middle-click close · Ctrl+, settings · Esc close",
-            TabsEnterAction::Gather => "Enter gather matches · Del / middle-click close · Ctrl+, settings · Esc close",
-            TabsEnterAction::Ask => "Enter open / ask to gather · Ctrl+Enter gather · Del / middle-click close · Ctrl+, settings · Esc close",
+            TabsEnterAction::Open => "Enter open · Ctrl+Enter gather · M mute · Del close · Ctrl+, settings · Esc",
+            TabsEnterAction::Gather => "Enter gather matches · M mute · Del close · Ctrl+, settings · Esc",
+            TabsEnterAction::Ask => "Enter open / ask · Ctrl+Enter gather · M mute · Del close · Ctrl+, settings · Esc",
         };
         self.ui(|u| u.footer.set_text(hint));
     }
@@ -1080,9 +1167,13 @@ impl App {
 
     fn update_filters(&self, all: &[Hit]) {
         let yt_count = all.iter().filter(|h| is_youtube(h)).count();
-        let aud_count = all.iter().filter(|h| h.audible).count();
+        let aud_count = all.iter().filter(|h| h.audible || h.muted).count();
+        let any_audible = all.iter().any(|h| h.audible);
+        let dup_pages = all.iter().filter(|h| !h.duplicate_tab_ids.is_empty()).count();
+        let dup_extra = duplicate_extra_count(all);
         if (self.filter.get() == Filter::YouTube && yt_count == 0)
             || (self.filter.get() == Filter::Audible && aud_count == 0)
+            || (self.filter.get() == Filter::Duplicates && dup_pages == 0)
         {
             self.filter.set(Filter::All);
         }
@@ -1091,18 +1182,18 @@ impl App {
             while let Some(c) = u.filter_bar.first_child() {
                 u.filter_bar.remove(&c);
             }
-            if all.is_empty() || (yt_count == 0 && aud_count == 0) {
+            if all.is_empty() || (yt_count == 0 && aud_count == 0 && dup_pages == 0) {
                 u.filter_bar.set_visible(false);
                 return;
             }
             u.filter_bar.set_visible(true);
-            let add_pill = |label: String, f: Filter, dot: Option<&str>| {
+            let add_pill = |label: String, f: Filter, pill_cls: Option<&str>, dot: Option<&str>| {
                 let b = match dot {
                     Some(cls) => pill_with_dot(&label, cls),
                     None => gtk::Button::with_label(&label),
                 };
                 b.add_css_class("filter-pill");
-                if let Some(cls) = dot {
+                if let Some(cls) = pill_cls {
                     b.add_css_class(cls);
                 }
                 if active == f {
@@ -1118,12 +1209,38 @@ impl App {
                 });
                 u.filter_bar.append(&b);
             };
-            add_pill(format!("All ({})", all.len()), Filter::All, None);
+            add_pill(format!("All ({})", all.len()), Filter::All, None, None);
             if yt_count > 0 {
-                add_pill(format!("YouTube ({yt_count})"), Filter::YouTube, None);
+                add_pill(format!("YouTube ({yt_count})"), Filter::YouTube, None, None);
             }
             if aud_count > 0 {
-                add_pill(format!("Playing ({aud_count})"), Filter::Audible, Some("playing"));
+                if any_audible {
+                    add_pill(format!("Playing ({aud_count})"), Filter::Audible, Some("playing"), Some("playing"));
+                } else {
+                    add_pill(format!("Muted ({aud_count})"), Filter::Audible, None, Some("muted"));
+                }
+            }
+            if dup_pages > 0 {
+                add_pill(format!("Duplicates ({dup_extra})"), Filter::Duplicates, Some("dupe"), Some("dupe"));
+            }
+            if yt_count > 0 || aud_count > 0 {
+                let spacer = gtk::Box::builder().hexpand(true).build();
+                u.filter_bar.append(&spacer);
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+                row.set_valign(gtk::Align::Center);
+                row.append(&gtk::Image::from_icon_name("media-playback-pause-symbolic"));
+                row.append(&gtk::Label::new(Some("Pause all videos")));
+                let pause_btn = gtk::Button::new();
+                pause_btn.set_child(Some(&row));
+                pause_btn.add_css_class("pause-all-btn");
+                if any_audible {
+                    pause_btn.add_css_class("playing");
+                }
+                pause_btn.set_tooltip_text(Some("Pause all playing videos and audio across Chrome tabs (Ctrl+P)"));
+                pause_btn.set_focusable(false);
+                let this = self.clone();
+                pause_btn.connect_clicked(move |_| this.pause_all_media());
+                u.filter_bar.append(&pause_btn);
             }
         });
     }
@@ -1345,7 +1462,8 @@ impl App {
             .filter(|h| match active {
                 Filter::All => true,
                 Filter::YouTube => is_youtube(h),
-                Filter::Audible => h.audible,
+                Filter::Audible => h.audible || h.muted,
+                Filter::Duplicates => !h.duplicate_tab_ids.is_empty(),
             })
             .collect();
         let searching = !self.hits_query.borrow().trim().is_empty();
@@ -1364,11 +1482,20 @@ impl App {
             } else {
                 let n = filtered.len();
                 let title = format!("{n} match{}", if n == 1 { "" } else { "es" });
-                self.section_with_hint(&title, None, &filtered, true, n > 1, yt_hits >= 2);
+                self.section_with_hint(&title, None, &filtered, true, n > 1, yt_hits >= 2, active == Filter::Duplicates);
             }
             filtered
         } else if filtered.is_empty() {
             self.note("No open tabs.");
+            filtered
+        } else if active == Filter::Duplicates {
+            let extra = duplicate_extra_count(&filtered);
+            let note = format!(
+                "{} page{} · {extra} extra",
+                filtered.len(),
+                if filtered.len() == 1 { "" } else { "s" }
+            );
+            self.section_with_hint("Duplicate tabs", Some(&note), &filtered, false, false, false, true);
             filtered
         } else {
             let (mut yt, rest): (Vec<Hit>, Vec<Hit>) = filtered.into_iter().partition(is_youtube);
@@ -1377,7 +1504,7 @@ impl App {
             }
             if !yt.is_empty() {
                 let note = yt.len().to_string();
-                self.section_with_hint("YouTube", Some(&note), &yt, false, false, yt.len() >= 2);
+                self.section_with_hint("YouTube", Some(&note), &yt, false, false, yt.len() >= 2, false);
             }
             if !rest.is_empty() {
                 self.section(if yt.is_empty() { "Open tabs" } else { "Other tabs" }, Some(rest.len()), &rest, false);
@@ -1419,13 +1546,24 @@ impl App {
 
     fn section(&self, title: &str, count: Option<usize>, hits: &[Hit], with_snippet: bool) {
         let n = count.map(|n| n.to_string());
-        self.section_with_hint(title, n.as_deref(), hits, with_snippet, false, false)
+        self.section_with_hint(title, n.as_deref(), hits, with_snippet, false, false, false)
     }
 
-    /// A section whose header has a muted note after the title (plus an inline
-    /// YouTube sort segmented control and/or Gather button on the right).
-    fn section_with_hint(&self, title: &str, note: Option<&str>, hits: &[Hit], with_snippet: bool, show_gather: bool, show_sort: bool) {
+    /// A section whose header has a muted note after the title (plus optional
+    /// YouTube sort segmented control, Gather button, and Close duplicates button on the right).
+    #[allow(clippy::too_many_arguments)]
+    fn section_with_hint(
+        &self,
+        title: &str,
+        note: Option<&str>,
+        hits: &[Hit],
+        with_snippet: bool,
+        show_gather: bool,
+        show_sort: bool,
+        show_dedupe: bool,
+    ) {
         let cols = self.columns.get().max(1);
+        let dedupe_ids = if show_dedupe { duplicate_tab_ids_to_close(hits) } else { Vec::new() };
         let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         head.add_css_class("section-head");
         let t = gtk::Label::new(Some(title));
@@ -1436,7 +1574,7 @@ impl App {
             c.add_css_class("section-count");
             head.append(&c);
         }
-        if show_sort || show_gather {
+        if show_sort || show_gather || !dedupe_ids.is_empty() {
             let spacer = gtk::Box::builder().hexpand(true).build();
             head.append(&spacer);
         }
@@ -1499,6 +1637,16 @@ impl App {
             }
             head.append(&group);
         }
+        if !dedupe_ids.is_empty() {
+            let n = dedupe_ids.len();
+            let dedupe_btn = gtk::Button::with_label(&format!("Close {n} duplicate{}", if n == 1 { "" } else { "s" }));
+            dedupe_btn.add_css_class("dedupe-btn");
+            dedupe_btn.set_tooltip_text(Some("Keep the active or most recent copy of each page and close older duplicate tabs"));
+            let this = self.clone();
+            let ids = dedupe_ids;
+            dedupe_btn.connect_clicked(move |_| this.close_duplicates(ids.clone()));
+            head.append(&dedupe_btn);
+        }
         if show_gather {
             let gather_btn = gtk::Button::with_label(&format!("Gather {} tabs", hits.len()));
             gather_btn.add_css_class("gather-btn");
@@ -1540,11 +1688,22 @@ impl App {
         gkeys.connect_key_pressed(move |_, key, _, state| {
             let close_key = key == gdk::Key::Delete
                 || ((key == gdk::Key::w || key == gdk::Key::W) && state.contains(gdk::ModifierType::CONTROL_MASK));
-            if close_key {
+            let no_mods = !state.intersects(
+                gdk::ModifierType::CONTROL_MASK
+                    | gdk::ModifierType::ALT_MASK
+                    | gdk::ModifierType::SUPER_MASK
+                    | gdk::ModifierType::META_MASK,
+            );
+            let mute_key = no_mods && (key == gdk::Key::m || key == gdk::Key::M);
+            if close_key || mute_key {
                 if let Some(g) = grid_weak.upgrade() {
                     if let Some(child) = g.focus_child().and_then(|c| c.downcast::<gtk::FlowBoxChild>().ok()) {
                         if let Some(h) = owned_keys.get(child.index() as usize) {
-                            this.close_tab(h.tab_id);
+                            if close_key {
+                                this.close_tab(h.tab_id);
+                            } else {
+                                this.toggle_mute(h.tab_id, !h.muted);
+                            }
                             return glib::Propagation::Stop;
                         }
                     }
@@ -1628,18 +1787,49 @@ impl App {
         thumb.add_overlay(&pic);
 
         let mut card_holes: Vec<(gtk::Widget, f64)> = Vec::new();
-        if h.audible {
-            let aud = gtk::Box::builder()
-                .orientation(gtk::Orientation::Horizontal)
-                .spacing(4)
-                .halign(gtk::Align::Start)
-                .valign(gtk::Align::Start)
-                .build();
+        let tab_id = h.tab_id;
+        if h.audible || h.muted {
+            let muted = h.muted;
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            row.set_valign(gtk::Align::Center);
+            row.append(&gtk::Image::from_icon_name(if muted { "audio-volume-muted-symbolic" } else { "audio-volume-high-symbolic" }));
+            row.append(&gtk::Label::new(Some(if muted { "Muted" } else { "Playing" })));
+            let aud = gtk::Button::new();
+            aud.set_child(Some(&row));
+            aud.set_halign(gtk::Align::Start);
+            aud.set_valign(gtk::Align::Start);
             aud.add_css_class("audible-badge");
-            aud.append(&gtk::Image::from_icon_name("audio-volume-high-symbolic"));
-            aud.append(&gtk::Label::new(Some("Playing")));
+            if muted {
+                aud.add_css_class("muted");
+            }
+            aud.set_tooltip_text(Some(if muted { "Unmute tab (M)" } else { "Mute tab (M)" }));
+            aud.set_focusable(false);
+            let this = self.clone();
+            aud.connect_clicked(move |_| this.toggle_mute(tab_id, !muted));
             thumb.add_overlay(&aud);
             card_holes.push((aud.upcast::<gtk::Widget>(), BADGE_RADIUS));
+        }
+        if !h.duplicate_tab_ids.is_empty() {
+            let n = h.duplicate_tab_ids.len();
+            let dup = gtk::Button::with_label(&format!("×{}", 1 + n));
+            dup.add_css_class("dupe-badge");
+            dup.set_halign(gtk::Align::Start);
+            dup.set_valign(gtk::Align::End);
+            if h.progress.is_some_and(|p| p > 0.01) {
+                dup.set_margin_bottom(8);
+            }
+            dup.set_tooltip_text(Some(&format!(
+                "{} copies open — click to close {} duplicate{}",
+                1 + n,
+                n,
+                if n == 1 { "" } else { "s" }
+            )));
+            dup.set_focusable(false);
+            let ids = h.duplicate_tab_ids.clone();
+            let this = self.clone();
+            dup.connect_clicked(move |_| this.close_duplicates(ids.clone()));
+            thumb.add_overlay(&dup);
+            card_holes.push((dup.upcast::<gtk::Widget>(), BADGE_RADIUS));
         }
         if let Some(d) = h.duration.as_ref().filter(|d| !is_zero_duration(d)) {
             let b = gtk::Label::builder().label(display::clean(d, 12)).halign(gtk::Align::End).valign(gtk::Align::End).build();
@@ -1672,7 +1862,6 @@ impl App {
         close.set_valign(gtk::Align::Start);
         close.set_tooltip_text(Some("Close tab (Del / middle-click)"));
         close.set_focusable(false);
-        let tab_id = h.tab_id;
         let this = self.clone();
         close.connect_clicked(move |_| this.close_tab(tab_id));
         thumb.add_overlay(&close);
@@ -1857,52 +2046,131 @@ impl App {
         self.switch_and_raise(h.tab_id, tab_title, Request::Activate { tab_id: h.tab_id });
     }
 
-    fn close_tab(&self, tab_id: i64) {
-        let focus_pos = self.grids.borrow().iter().enumerate().find_map(|(gi, g)| {
+    fn capture_focus_pos(&self) -> Option<(usize, i32)> {
+        self.grids.borrow().iter().enumerate().find_map(|(gi, g)| {
             g.focus_child()
                 .and_then(|c| c.downcast::<gtk::FlowBoxChild>().ok())
                 .map(|c| (gi, c.index()))
+        })
+    }
+
+    fn restore_focus_and_scroll(&self, focus_pos: Option<(usize, i32)>, prev_scroll: f64) {
+        let this = self.clone();
+        glib::idle_add_local_once(move || {
+            if !this.shown.get() {
+                return;
+            }
+            if prev_scroll > 0.0 {
+                this.ui(|u| u.scroller.vadjustment().set_value(prev_scroll));
+            }
+            if let Some((gi, ci)) = focus_pos {
+                let grids = this.grids.borrow();
+                let target = grids
+                    .get(gi)
+                    .or_else(|| grids.last())
+                    .and_then(|g| {
+                        let n = count_children(g);
+                        (n > 0).then(|| g.child_at_index(ci.min(n - 1))).flatten()
+                    })
+                    .or_else(|| grids.first().and_then(|g| g.child_at_index(0)));
+                if let Some(ch) = target {
+                    ch.grab_focus();
+                } else {
+                    this.ui(|u| u.entry.grab_focus());
+                }
+            }
         });
-        let prev_scroll = self.ui(|u| u.scroller.vadjustment().value());
-        let prev_len = self.all_hits.borrow().len();
-        self.all_hits.borrow_mut().retain(|h| h.tab_id != tab_id);
-        if self.all_hits.borrow().len() != prev_len {
-            self.render_visible();
-            let this = self.clone();
-            glib::idle_add_local_once(move || {
-                if !this.shown.get() {
-                    return;
-                }
-                if prev_scroll > 0.0 {
-                    this.ui(|u| u.scroller.vadjustment().set_value(prev_scroll));
-                }
-                if let Some((gi, ci)) = focus_pos {
-                    let grids = this.grids.borrow();
-                    let target = grids
-                        .get(gi)
-                        .or_else(|| grids.last())
-                        .and_then(|g| {
-                            let n = count_children(g);
-                            (n > 0).then(|| g.child_at_index(ci.min(n - 1))).flatten()
-                        })
-                        .or_else(|| grids.first().and_then(|g| g.child_at_index(0)));
-                    if let Some(ch) = target {
-                        ch.grab_focus();
-                    } else {
-                        this.ui(|u| u.entry.grab_focus());
-                    }
-                }
-            });
-        }
+    }
+
+    fn send_daemon_action(&self, req: Request) {
         let client = self.client.clone();
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let r = gio::spawn_blocking(move || with_client(&client, |c| c.call(&Request::CloseTab { tab_id }))).await;
+            let r = gio::spawn_blocking(move || with_client(&client, |c| c.call(&req))).await;
             if !matches!(r, Ok(Some(Reply::Ok))) && this.shown.get() {
                 let q = this.ui(|u| u.entry.text().to_string());
                 this.run_search(q);
             }
         });
+    }
+
+    fn close_tab(&self, tab_id: i64) {
+        let focus_pos = self.capture_focus_pos();
+        let prev_scroll = self.ui(|u| u.scroller.vadjustment().value());
+        let prev_len = self.all_hits.borrow().len();
+        self.all_hits.borrow_mut().retain(|h| h.tab_id != tab_id);
+        if self.all_hits.borrow().len() != prev_len {
+            self.render_visible();
+            self.restore_focus_and_scroll(focus_pos, prev_scroll);
+        }
+        self.send_daemon_action(Request::CloseTab { tab_id });
+    }
+
+    fn toggle_mute(&self, tab_id: i64, muted: bool) {
+        let focus_pos = self.capture_focus_pos();
+        let prev_scroll = self.ui(|u| u.scroller.vadjustment().value());
+        let mut changed = false;
+        for h in self.all_hits.borrow_mut().iter_mut() {
+            if h.tab_id == tab_id {
+                h.muted = muted;
+                if muted {
+                    h.audible = false;
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.render_visible();
+            self.restore_focus_and_scroll(focus_pos, prev_scroll);
+        }
+        self.send_daemon_action(Request::SetMuted { tab_id, muted });
+    }
+
+    fn close_duplicates(&self, tab_ids: Vec<i64>) {
+        if tab_ids.is_empty() {
+            return;
+        }
+        let drop: std::collections::HashSet<i64> = tab_ids.iter().copied().collect();
+        let focus_pos = self.capture_focus_pos();
+        let prev_scroll = self.ui(|u| u.scroller.vadjustment().value());
+        let mut changed = false;
+        {
+            let mut all = self.all_hits.borrow_mut();
+            let before = all.len();
+            all.retain(|h| !drop.contains(&h.tab_id));
+            if all.len() != before {
+                changed = true;
+            }
+            for h in all.iter_mut() {
+                let d_before = h.duplicate_tab_ids.len();
+                h.duplicate_tab_ids.retain(|id| !drop.contains(id));
+                if h.duplicate_tab_ids.len() != d_before {
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.render_visible();
+            self.restore_focus_and_scroll(focus_pos, prev_scroll);
+        }
+        self.send_daemon_action(Request::CloseTabs { tab_ids });
+    }
+
+    fn pause_all_media(&self) {
+        let focus_pos = self.capture_focus_pos();
+        let prev_scroll = self.ui(|u| u.scroller.vadjustment().value());
+        let mut changed = false;
+        for h in self.all_hits.borrow_mut().iter_mut() {
+            if h.audible {
+                h.audible = false;
+                changed = true;
+            }
+        }
+        if changed {
+            self.render_visible();
+            self.restore_focus_and_scroll(focus_pos, prev_scroll);
+        }
+        self.send_daemon_action(Request::PauseAllMedia);
     }
 
     /// Hides, asks Chrome (through tab-searchd) to switch, then raises the
@@ -2037,8 +2305,9 @@ fn main() -> glib::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        UiPrefs, YtSort, format_compact, format_prefs, is_started_video, page_part, parse_prefs,
-        sort_youtube, url_has_nonzero_t, yt_combo_score,
+        UiPrefs, YtSort, duplicate_extra_count, duplicate_tab_ids_to_close, format_compact,
+        format_prefs, is_started_video, page_part, parse_prefs, sort_youtube, url_has_nonzero_t,
+        yt_combo_score,
     };
     use tab_search_proto::Hit;
 
@@ -2064,6 +2333,8 @@ mod tests {
             discarded: false,
             active: false,
             audible: false,
+            muted: false,
+            duplicate_tab_ids: Vec::new(),
             content_top: 0.0,
             last_accessed: id as f64,
         }
@@ -2189,5 +2460,17 @@ mod tests {
         assert!(!weird.started_first);
         assert!(weird.playing_first);
         assert!(parse_prefs("") == UiPrefs::default());
+    }
+
+    #[test]
+    fn duplicate_helpers_count_and_dedupe_ids() {
+        let mut a = sample_hit(1, None, None);
+        a.duplicate_tab_ids = vec![10, 11];
+        let b = sample_hit(2, None, None);
+        let mut c = sample_hit(3, None, None);
+        c.duplicate_tab_ids = vec![11, 12];
+        let hits = vec![a, b, c];
+        assert_eq!(duplicate_extra_count(&hits), 4);
+        assert_eq!(duplicate_tab_ids_to_close(&hits), vec![10, 11, 12]);
     }
 }

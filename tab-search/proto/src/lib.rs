@@ -129,6 +129,9 @@ pub struct TabInfo {
     /// Playing sound right now (`tab.audible`).
     #[serde(default)]
     pub audible: bool,
+    /// Tab is muted (`tab.mutedInfo.muted`).
+    #[serde(default)]
+    pub muted: bool,
     /// Height of Chrome's tab strip + toolbar above the page, in window
     /// pixels (window height − page height); live previews crop it off.
     #[serde(default)]
@@ -212,6 +215,12 @@ pub enum Request {
     Activate { tab_id: i64 },
     /// Ask Chrome to close this tab (normal browser windows only).
     CloseTab { tab_id: i64 },
+    /// Ask Chrome to close multiple tabs at once (normal browser windows only).
+    CloseTabs { tab_ids: Vec<i64> },
+    /// Ask Chrome to mute or unmute this tab (normal browser windows only).
+    SetMuted { tab_id: i64, muted: bool },
+    /// Ask Chrome to pause playing video/audio in all allowed normal tabs.
+    PauseAllMedia,
     /// Move these tabs (in this order) into one new Chrome window and show
     /// it, the first tab active — Tab Manager Plus's "Enter on a search".
     Gather { tab_ids: Vec<i64> },
@@ -288,6 +297,11 @@ pub struct Hit {
     pub active: bool,
     #[serde(default)]
     pub audible: bool,
+    #[serde(default)]
+    pub muted: bool,
+    /// Open tab IDs showing this same canonical page URL, excluding `tab_id` (oldest first).
+    #[serde(default)]
+    pub duplicate_tab_ids: Vec<i64>,
     /// See TabInfo::content_top.
     #[serde(default)]
     pub content_top: f64,
@@ -350,6 +364,12 @@ pub enum Reply {
     ActivateTab { tab_id: i64, window_id: i64 },
     /// Pushed to the browser connection only.
     CloseTab { tab_id: i64 },
+    /// Pushed to the browser connection only.
+    CloseTabs { tab_ids: Vec<i64> },
+    /// Pushed to the browser connection only.
+    SetMuted { tab_id: i64, muted: bool },
+    /// Pushed to the browser connection only: pause playing video/audio in allowed tabs.
+    PauseAllMedia,
     /// Pushed to the browser connection only (see Request::Gather).
     GatherTabs { tab_ids: Vec<i64> },
     /// Pushed to the browser connection only: quietly read text for these tabs.
@@ -558,6 +578,9 @@ mod tests {
     fn new_requests_and_legacy_policy_roundtrip() {
         for req in [
             Request::CloseTab { tab_id: 42 },
+            Request::CloseTabs { tab_ids: vec![11, 22] },
+            Request::SetMuted { tab_id: 42, muted: true },
+            Request::PauseAllMedia,
             Request::AllowSite { host: "example.com".into() },
             Request::SetYoutubeCovers { enabled: false },
             Request::ReadUnread,
@@ -576,8 +599,17 @@ mod tests {
         let legacy_status = br#"{"version":"0.1.0","open_tabs":1,"indexed_pages":0,"thumbnails":0,"browser_connected":true,"keyring_locked":false,"paused":false,"network_isolated":true,"landlock":"ok","dumpable":false}"#;
         let s_info: StatusInfo = serde_json::from_slice(legacy_status).unwrap();
         assert!(s_info.youtube_covers && s_info.host_permission && s_info.generation == 0);
+        let legacy_tab = br#"{"tab_id":1,"window_id":2,"url":"https://example.com/"}"#;
+        let t_info: TabInfo = serde_json::from_slice(legacy_tab).unwrap();
+        assert!(!t_info.muted);
+        let legacy_hit = br#"{"key":"https://example.com/","tab_id":1,"window_id":2,"url":"https://example.com/","title":"Ex","site":"example.com","channel":null,"duration":null,"snippet":[],"score":0.0,"has_thumbnail":false,"has_text":true,"discarded":false,"last_accessed":1.0}"#;
+        let hit: Hit = serde_json::from_slice(legacy_hit).unwrap();
+        assert!(!hit.muted && hit.duplicate_tab_ids.is_empty());
         for reply in [
             Reply::CloseTab { tab_id: 9 },
+            Reply::CloseTabs { tab_ids: vec![9, 10] },
+            Reply::SetMuted { tab_id: 9, muted: true },
+            Reply::PauseAllMedia,
             Reply::ReadUnreadTabs { tab_ids: vec![1, 2] },
             Reply::CancelRead,
         ] {

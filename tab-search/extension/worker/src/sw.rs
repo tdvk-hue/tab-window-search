@@ -135,6 +135,7 @@ fn tab_info(t: &JsValue) -> Option<TabInfo> {
         last_accessed: num_of(t, "lastAccessed").unwrap_or(0.0),
         incognito: bool_of(t, "incognito"),
         audible: bool_of(t, "audible"),
+        muted: bool_of(&get(t, "mutedInfo"), "muted"),
         content_top: match (num_of(t, "windowId").and_then(|w| with(|s| s.win_height.get(&(w as i64)).copied())), num_of(t, "height")) {
             (Some(wh), Some(th)) if wh > th => wh - th,
             _ => 0.0,
@@ -247,6 +248,9 @@ fn on_port_message(msg: &JsValue) {
         }
         Reply::ActivateTab { tab_id, window_id } => spawn_local(activate(tab_id, window_id)),
         Reply::CloseTab { tab_id } => spawn_local(close_tab(tab_id)),
+        Reply::CloseTabs { tab_ids } => spawn_local(close_tabs(tab_ids)),
+        Reply::SetMuted { tab_id, muted } => spawn_local(set_muted(tab_id, muted)),
+        Reply::PauseAllMedia => spawn_local(pause_all_media()),
         Reply::GatherTabs { tab_ids } => spawn_local(gather(tab_ids)),
         Reply::ReadUnreadTabs { tab_ids } => start_read_unread(tab_ids),
         Reply::CancelRead => {
@@ -347,6 +351,53 @@ async fn close_tab(tab_id: i64) {
     let Some(w) = num_of(&t, "windowId") else { return };
     if !bool_of(&t, "incognito") && is_ours(w as i64) {
         let _ = acall(&["tabs"], "remove", &[&JsValue::from(tab_id as f64)]).await;
+    }
+}
+
+async fn close_tabs(tab_ids: Vec<i64>) {
+    let ids = Array::new();
+    for tab_id in tab_ids {
+        let Some(t) = tab_now(tab_id).await else { continue };
+        let Some(w) = num_of(&t, "windowId") else { continue };
+        if !bool_of(&t, "incognito") && is_ours(w as i64) {
+            ids.push(&JsValue::from(tab_id as f64));
+        }
+    }
+    if ids.length() > 0 {
+        let _ = acall(&["tabs"], "remove", &[&ids]).await;
+    }
+}
+
+async fn set_muted(tab_id: i64, muted: bool) {
+    let Some(t) = tab_now(tab_id).await else { return };
+    let Some(w) = num_of(&t, "windowId") else { return };
+    if !bool_of(&t, "incognito") && is_ours(w as i64) {
+        let _ = acall(&["tabs"], "update", &[&JsValue::from(tab_id as f64), &obj(&[("muted", muted.into())])]).await;
+    }
+}
+
+async fn pause_all_media() {
+    load_windows().await;
+    let q = obj(&[("windowType", "normal".into())]);
+    let Ok(all) = acall(&["tabs"], "query", &[&q]).await else { return };
+    let deny = with(|s| s.deny.clone());
+    for t in Array::from(&all).iter() {
+        let (Some(id), Some(w), Some(url)) = (num_of(&t, "id"), num_of(&t, "windowId"), str_of(&t, "url")) else {
+            continue;
+        };
+        if bool_of(&t, "incognito") || bool_of(&t, "discarded") || !is_ours(w as i64) || !policy::url_allowed(&deny, &url) {
+            continue;
+        }
+        let tab_id = id as i64;
+        spawn_local(async move {
+            let target = obj(&[
+                ("target", obj(&[("tabId", JsValue::from(tab_id as f64)), ("allFrames", true.into())])),
+                ("files", strs(&["pause.js"])),
+                ("world", "MAIN".into()),
+                ("injectImmediately", true.into()),
+            ]);
+            let _ = acall(&["scripting"], "executeScript", &[&target]).await;
+        });
     }
 }
 
@@ -1118,7 +1169,7 @@ pub fn main() {
     });
     listen(&["tabs", "onUpdated"], |id, change, tab| {
         connect();
-        let relevant = ["url", "title", "status", "discarded", "audible"].iter().any(|k| !get(&change, k).is_undefined());
+        let relevant = ["url", "title", "status", "discarded", "audible", "mutedInfo"].iter().any(|k| !get(&change, k).is_undefined());
         if !relevant {
             return JsValue::UNDEFINED;
         }

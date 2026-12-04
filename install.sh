@@ -8,17 +8,19 @@ cd "$(dirname "$0")"
 
 MODE=all
 SKIP_TESTS=0
+REBUILD_EXTENSION=0
 
 usage() {
     cat <<'EOF'
 Usage: ./install.sh [OPTIONS]
 
 Options:
-  --all             Install GNOME extension, AI Launcher, and Tab Search (default)
-  --tabs-only       Install only Tab Search (+ GNOME extension if GTK4 extension deps exist)
-  --launcher-only   Install only AI Launcher and the GNOME extension
-  --skip-tests      Skip the Rust debug test pass during installation
-  -h, --help        Show this help message
+  --all                 Install GNOME extension, AI Launcher, and Tab Search (default)
+  --tabs-only           Install only Tab Search (+ GNOME extension if GTK4 extension deps exist)
+  --launcher-only       Install only AI Launcher and the GNOME extension
+  --rebuild-extension   Rebuild the Chrome extension WASM bundle from Rust (needs wasm-opt + wasm-bindgen-cli)
+  --skip-tests          Skip the Rust debug test pass during installation
+  -h, --help            Show this help message
 EOF
 }
 
@@ -27,12 +29,13 @@ for arg in "$@"; do
         --all) MODE=all ;;
         --tabs-only) MODE=tabs ;;
         --launcher-only) MODE=launcher ;;
+        --rebuild-extension) REBUILD_EXTENSION=1 ;;
         --skip-tests) SKIP_TESTS=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; usage >&2; exit 1 ;;
     esac
 done
-export SKIP_TESTS
+export SKIP_TESTS REBUILD_EXTENSION
 
 missing=""
 need() {
@@ -43,18 +46,24 @@ need cargo
 need rustc
 need pkg-config
 need glib-compile-schemas
+need_wasm=0
 if [ "$MODE" = "all" ] || [ "$MODE" = "tabs" ]; then
-    need wasm-opt
     need xdg-dbus-proxy
+    if [ "$REBUILD_EXTENSION" = "1" ] || [ ! -f tab-search/extension/dist/manifest.json ]; then
+        need_wasm=1
+        need wasm-opt
+    fi
 fi
 
 if ! pkg-config --exists gtk4 2>/dev/null; then
     missing="$missing gtk4-dev"
 fi
 
-WB="${WASM_BINDGEN:-$(command -v wasm-bindgen || echo "$HOME/.cargo/bin/wasm-bindgen")}"
-if { [ "$MODE" = "all" ] || [ "$MODE" = "tabs" ]; } && [ ! -x "$WB" ]; then
-    missing="$missing wasm-bindgen-cli"
+if [ "$need_wasm" = "1" ]; then
+    WB="${WASM_BINDGEN:-$(command -v wasm-bindgen || echo "$HOME/.cargo/bin/wasm-bindgen")}"
+    if [ ! -x "$WB" ]; then
+        missing="$missing wasm-bindgen-cli"
+    fi
 fi
 
 if [ -n "$missing" ]; then
@@ -63,13 +72,13 @@ if [ -n "$missing" ]; then
 
 Install system dependencies for your distro:
   Fedora:
-    sudo dnf install cargo rust gcc pkgconf-pkg-config gtk4-devel glib2-devel binaryen xdg-dbus-proxy
+    sudo dnf install cargo rust gcc pkgconf-pkg-config gtk4-devel glib2-devel xdg-dbus-proxy
   Ubuntu / Debian (24.04+):
-    sudo apt install cargo rustc build-essential pkg-config libgtk-4-dev libglib2.0-bin binaryen xdg-dbus-proxy
+    sudo apt install cargo rustc build-essential pkg-config libgtk-4-dev libglib2.0-bin xdg-dbus-proxy
   Arch Linux:
-    sudo pacman -S rust pkgconf gtk4 glib2 binaryen xdg-dbus-proxy
+    sudo pacman -S rust pkgconf gtk4 glib2 xdg-dbus-proxy
 
-Then ensure the WASM target & CLI match Cargo.toml / tab-search/extension/build.sh:
+If rebuilding the Chrome extension WASM bundle (--rebuild-extension), also install `binaryen` and:
   rustup target add wasm32-unknown-unknown
   cargo install wasm-bindgen-cli --version 0.2.130 --locked
 EOF

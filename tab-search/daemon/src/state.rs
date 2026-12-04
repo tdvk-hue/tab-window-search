@@ -484,12 +484,27 @@ impl State {
         self.docs.get(key).and_then(|d| d.thumb.clone())
     }
 
-    /// The most recently used open tab showing this page.
+    /// Primary tab for a page: active > audible > most recently accessed.
+    fn cmp_primary(a: &TabInfo, b: &TabInfo) -> std::cmp::Ordering {
+        (a.active, a.audible)
+            .cmp(&(b.active, b.audible))
+            .then_with(|| a.last_accessed.total_cmp(&b.last_accessed))
+            .then_with(|| a.tab_id.cmp(&b.tab_id))
+    }
+
+    /// Best open tab showing this page (kept first when deduplicating).
     fn best_tab(&self, key: &str) -> Option<&TabInfo> {
-        self.tabs.values().filter(|t| t.url == key).max_by(|a, b| a.last_accessed.total_cmp(&b.last_accessed))
+        self.tabs.values().filter(|t| t.url == key).max_by(|a, b| Self::cmp_primary(a, b))
     }
 
     fn hit(&self, d: &DocRec, t: &TabInfo, score: f32, snippet: Vec<Span>) -> Hit {
+        let mut dupes: Vec<&TabInfo> = self
+            .tabs
+            .values()
+            .filter(|o| o.url == d.key && o.tab_id != t.tab_id)
+            .collect();
+        dupes.sort_by(|a, b| a.last_accessed.total_cmp(&b.last_accessed).then_with(|| a.tab_id.cmp(&b.tab_id)));
+        let duplicate_tab_ids = dupes.into_iter().map(|o| o.tab_id).collect();
         Hit {
             key: d.key.clone(),
             tab_id: t.tab_id,
@@ -511,6 +526,8 @@ impl State {
             discarded: t.discarded,
             active: t.active,
             audible: t.audible,
+            muted: t.muted,
+            duplicate_tab_ids,
             content_top: t.content_top,
             last_accessed: t.last_accessed,
         }
@@ -541,7 +558,11 @@ impl State {
         let mut seen = HashSet::new();
         tabs.into_iter()
             .filter(|t| seen.insert(t.url.clone()))
-            .filter_map(|t| self.docs.get(&t.url).map(|d| self.hit(d, t, 0.0, Vec::new())))
+            .filter_map(|t| {
+                let d = self.docs.get(&t.url)?;
+                let best = self.best_tab(&t.url).unwrap_or(t);
+                Some(self.hit(d, best, 0.0, Vec::new()))
+            })
             .take(limit.clamp(1, MAX_TABS))
             .collect()
     }
@@ -701,6 +722,7 @@ mod tests {
             last_accessed: id as f64,
             incognito: false,
             audible: false,
+            muted: false,
             content_top: 0.0,
         }
     }
@@ -961,6 +983,33 @@ mod tests {
         assert_eq!(s.unread_tab_ids(), vec![4]);
         assert_eq!(s.unread_count(), 1);
     }
+
+    #[test]
+    fn duplicate_tabs_prefer_active_or_audible_and_track_extras() {
+        let mut s = State::new(Policy::defaults());
+        let mut t1 = tab(1, "https://example.com/a?utm_source=x", "Old active");
+        t1.active = true;
+        t1.last_accessed = 10.0;
+        let mut t2 = tab(2, "https://example.com/a", "Muted older");
+        t2.muted = true;
+        t2.last_accessed = 20.0;
+        let mut t3 = tab(3, "https://example.com/a?fbclid=99", "Newest background");
+        t3.last_accessed = 30.0;
+        let mut t4 = tab(4, "https://other.example/b", "Other muted");
+        t4.muted = true;
+        t4.last_accessed = 40.0;
+        s.set_tabs(vec![t1, t2, t3, t4]).unwrap();
+
+        let listed = s.list(20);
+        assert_eq!(listed.len(), 2);
+        let dup_hit = listed.iter().find(|h| h.key == "https://example.com/a").unwrap();
+        assert_eq!(dup_hit.tab_id, 1, "active tab is kept as primary");
+        assert_eq!(dup_hit.duplicate_tab_ids, vec![2, 3]);
+
+        let other_hit = listed.iter().find(|h| h.key == "https://other.example/b").unwrap();
+        assert!(other_hit.muted);
+        assert!(other_hit.duplicate_tab_ids.is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -984,6 +1033,7 @@ mod bench {
                 last_accessed: i as f64,
                 incognito: false,
                 audible: false,
+                muted: false,
                 content_top: 0.0,
             })
             .collect();

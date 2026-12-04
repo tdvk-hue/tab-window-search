@@ -22,12 +22,16 @@ fi
 echo "== Building tab-searchd and tab-search-host"
 cargo build --release --locked -p tab-searchd -p tab-search-host -p tab-search-ui
 
-echo "== Building the Chrome extension (Rust → WASM)"
-sh tab-search/extension/build.sh
+if [ "${REBUILD_EXTENSION:-0}" = "1" ] || [ ! -f tab-search/extension/dist/manifest.json ]; then
+    echo "== Building the Chrome extension (Rust → WASM)"
+    sh tab-search/extension/build.sh
+else
+    echo "== Using prebuilt Chrome extension bundle (pass --rebuild-extension via ./install.sh to rebuild WASM)"
+fi
 
 if [ "${SKIP_TESTS:-0}" != "1" ]; then
     echo "== Testing (debug build: uses a throwaway key, never your keyring)"
-    cargo test --locked -p tab-searchd -p tab-search-proto -p tab-search-host -p tab-search-ext-worker -p shell-kit -q
+    cargo test --locked -p tab-searchd -p tab-search-proto -p tab-search-host -p tab-search-ui -p tab-search-ext-worker -p shell-kit -q
 fi
 
 echo "== Installing"

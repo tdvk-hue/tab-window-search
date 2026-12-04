@@ -18,9 +18,10 @@ Instant frosted-glass **Chrome/Chromium tab searcher** and **GNOME Wayland windo
   - **YouTube sorting & playback focus:**
     - Inline **Default · Views · Likes · Popular** segmented sort control.
     - Independent **Playing first** and **Started first** toggles (persisted across restarts).
-    - Frosted emerald frame + outer ring around tabs currently playing audio.
+    - Frosted emerald frame + outer ring around tabs currently playing audio, plus click-to-mute (`M` or card badge) and one-click **Pause all videos** (`Ctrl+P`).
+    - Automatic **Duplicates** filter & one-click cleanup (keeps your active or newest copy of each page and closes older duplicates).
   - **Load quietly to index:** Parallel, event-driven background loader for discarded/unloaded tabs that injects a `MAIN`-world media blocker (`quiet.js`) so videos and audio cannot autoplay while indexing, then restores sleeping tabs back to discarded.
-  - **Tab management:** `Enter` opens or gathers (configurable), `Ctrl+Enter` gathers matching tabs into a new Chrome window, `Del` / `Ctrl+W` / middle-click closes tabs instantaneously with preserved scroll & keyboard focus.
+  - **Tab management:** `Enter` opens or gathers (configurable), `Ctrl+Enter` gathers matching tabs into a new Chrome window, `M` mutes/unmutes, `Ctrl+P` pauses all playing videos, `Del` / `Ctrl+W` / middle-click closes tabs instantaneously with preserved scroll & keyboard focus.
 - **Per-frame Dual Kawase Frosted Glass (GNOME 50 / 51 Wayland):**
   - Compositor-side 1:1 native-framerate Dual Kawase blur, configurable rim refraction ("liquid glass edges"), vibrancy, panel tint opacity, and backdrop dim — shared live across both Tab Search and AI Launcher.
 - **AI App Launcher (`Super+Alt+A`):**
@@ -37,24 +38,20 @@ Instant frosted-glass **Chrome/Chromium tab searcher** and **GNOME Wayland windo
 
 **Fedora (41+):**
 ```sh
-sudo dnf install cargo rust gcc pkgconf-pkg-config gtk4-devel glib2-devel binaryen xdg-dbus-proxy
+sudo dnf install cargo rust gcc pkgconf-pkg-config gtk4-devel glib2-devel xdg-dbus-proxy
 ```
 
 **Ubuntu / Debian (24.04+):**
 ```sh
-sudo apt install cargo rustc build-essential pkg-config libgtk-4-dev libglib2.0-bin binaryen xdg-dbus-proxy
+sudo apt install cargo rustc build-essential pkg-config libgtk-4-dev libglib2.0-bin xdg-dbus-proxy
 ```
 
 **Arch Linux:**
 ```sh
-sudo pacman -S rust pkgconf gtk4 glib2 binaryen xdg-dbus-proxy
+sudo pacman -S rust pkgconf gtk4 glib2 xdg-dbus-proxy
 ```
 
-Then install the Rust WebAssembly target and matching `wasm-bindgen-cli`:
-```sh
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-```
+> **Note:** The Chrome extension WASM bundle is prebuilt in `tab-search/extension/dist/`, so you do not need any WebAssembly toolchain to install. If you modify the extension's Rust source and pass `./install.sh --rebuild-extension`, also install `binaryen` (`wasm-opt`), `rustup target add wasm32-unknown-unknown`, and `cargo install wasm-bindgen-cli --version 0.2.130 --locked`.
 
 ### 2. Build & Install
 

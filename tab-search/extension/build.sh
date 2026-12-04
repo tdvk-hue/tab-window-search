@@ -55,5 +55,5 @@ cp "$OUT/sw.js" "$OUT/popup.js"
 sed -i 's/^wasm_bindgen\.sw_main();$/wasm_bindgen.popup_main();/' "$OUT/popup.js"
 grep -q '^wasm_bindgen.popup_main();$' "$OUT/popup.js"
 
-cp $EXT/static/manifest.json $EXT/static/popup.html $EXT/static/popup.css $EXT/static/quiet.js $EXT/static/icon*.png "$OUT/"
+cp $EXT/static/manifest.json $EXT/static/popup.html $EXT/static/popup.css $EXT/static/quiet.js $EXT/static/pause.js $EXT/static/icon*.png "$OUT/"
 echo "Extension built in $OUT"
