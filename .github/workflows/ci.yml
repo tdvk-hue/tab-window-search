@@ -26,6 +26,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: Allow unprivileged user namespaces for daemon sandbox E2E
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: Run Rust workspace tests
         run: cargo test --locked --workspace
 
