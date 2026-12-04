@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK4 & GLib dev dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libglib2.0-bin pkg-config
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Run Rust workspace tests
+        run: cargo test --locked --workspace
+
+      - name: Check JS syntax
+        run: |
+          node --check ai-launcher/extension/extension.js
+          node --check ai-launcher/extension/glass.js
+          node --check ai-launcher/extension/prefs.js
+          node --check tab-search/extension/static/quiet.js
+          node --check tab-search/extension/static/pause.js
+
+      - name: Validate GSettings schema
+        run: glib-compile-schemas --strict --dry-run ai-launcher/extension/schemas
+
+      - name: Check shell script syntax
+        run: sh -n install.sh uninstall.sh ai-launcher/install.sh tab-search/install.sh
