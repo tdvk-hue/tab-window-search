@@ -328,7 +328,9 @@ impl State {
         }
         let parked: Vec<TabInfo> = self.closing.drain().map(|(_, t)| t).collect();
         for t in parked {
-            self.tabs.entry(t.tab_id).or_insert(t);
+            if self.policy.allows(&t.url) {
+                self.tabs.entry(t.tab_id).or_insert(t);
+            }
         }
         self.touch();
     }
@@ -385,6 +387,9 @@ impl State {
             h.zeroize();
         }
         d.headings.clear();
+        if let Some(mut c) = d.channel.take() {
+            c.zeroize();
+        }
         if let Some(mut x) = d.description.take() {
             x.zeroize();
         }
@@ -577,6 +582,7 @@ impl State {
         if added.is_some() {
             let policy = &self.policy;
             self.tabs.retain(|_, t| policy.allows(&t.url));
+            self.closing.retain(|_, t| policy.allows(&t.url));
             self.reconcile();
             self.touch();
         }
@@ -645,12 +651,24 @@ impl State {
             }
         }
         let open: HashSet<String> = self.tabs.values().map(|t| t.url.clone()).collect();
-        for d in snap.docs {
+        for mut d in snap.docs {
             if !open.contains(&d.key) || !self.policy.allows(&d.url) {
                 continue;
             }
-            let better = self.docs.get(&d.key).is_none_or(|cur| !cur.has_text && d.has_text);
+            let better = match self.docs.get(&d.key) {
+                None => true,
+                Some(cur) => !cur.sensitive && !cur.has_text && d.has_text,
+            };
             if better {
+                if d.thumb.is_none() {
+                    if let Some(cur) = self.docs.get(&d.key) {
+                        if cur.thumb.is_some() {
+                            d.thumb = cur.thumb.clone();
+                            d.thumb_fallback = cur.thumb_fallback;
+                            d.thumb_rev = cur.thumb_rev;
+                        }
+                    }
+                }
                 let key = d.key.clone();
                 self.docs.insert(key.clone(), d);
                 self.reindex(&key);
@@ -1009,6 +1027,30 @@ mod tests {
         let other_hit = listed.iter().find(|h| h.key == "https://other.example/b").unwrap();
         assert!(other_hit.muted);
         assert!(other_hit.duplicate_tab_ids.is_empty());
+    }
+
+    #[test]
+    fn adversarial_forget_site_purges_closing_tabs_and_blocks_resurrection() {
+        let mut s = state();
+        s.page_text(2, "https://news.example.org/a", "", "bankstatementcanary", Extras::default()).unwrap();
+        assert!(s.tab_closed(2, true));
+        s.forget_site("news.example.org").unwrap();
+        s.browser_gone();
+        assert!(s.search("bankstatementcanary", 10).is_empty(), "forgotten site resurrected from self.closing");
+        assert!(!serde_json::to_string(&s.snapshot()).unwrap().contains("bankstatementcanary"));
+    }
+
+    #[test]
+    fn adversarial_restore_must_not_resurrect_sensitive_page() {
+        let mut s = state();
+        s.page_text(2, "https://news.example.org/a", "", "oldpublictext", Extras::default()).unwrap();
+        let snap = s.snapshot();
+
+        let mut fresh = State::new(Policy::defaults());
+        fresh.set_tabs(vec![tab(20, "https://news.example.org/a", "Login")]).unwrap();
+        fresh.sensitive(20, "https://news.example.org/a").unwrap();
+        fresh.restore(snap);
+        assert!(fresh.search("oldpublictext", 10).is_empty(), "restore overwrote sensitive page with cached text");
     }
 }
 

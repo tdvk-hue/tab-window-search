@@ -392,7 +392,7 @@ pub mod policy {
         if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
             return None;
         }
-        let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+        let authority = &rest[..rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len())];
         let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
         let host = if hostport.starts_with('[') {
             &hostport[..=hostport.find(']')?]
@@ -403,12 +403,39 @@ pub mod policy {
         (!host.is_empty()).then_some(host)
     }
 
+    fn is_ipv4_like(host: &str) -> bool {
+        if host.parse::<std::net::Ipv4Addr>().is_ok() {
+            return true;
+        }
+        let mut count = 0usize;
+        for part in host.split('.') {
+            count += 1;
+            if part.is_empty() || count > 4 {
+                return false;
+            }
+            let val = if let Some(hex) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
+                !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                    && u64::from_str_radix(hex, 16).is_ok_and(|n| n <= u32::MAX as u64)
+            } else if part.starts_with('0') && part.len() > 1 {
+                part.bytes().all(|b| (b'0'..=b'7').contains(&b))
+                    && u64::from_str_radix(part, 8).is_ok_and(|n| n <= u32::MAX as u64)
+            } else {
+                part.bytes().all(|b| b.is_ascii_digit())
+                    && part.parse::<u64>().is_ok_and(|n| n <= u32::MAX as u64)
+            };
+            if !val {
+                return false;
+            }
+        }
+        (1..=4).contains(&count)
+    }
+
     /// localhost, IP addresses and local-network names are never indexed.
     pub fn is_local(host: &str) -> bool {
         host == "localhost"
             || [".localhost", ".local", ".lan", ".internal", ".home.arpa"].iter().any(|s| host.ends_with(s))
             || host.starts_with('[')
-            || host.parse::<std::net::Ipv4Addr>().is_ok()
+            || is_ipv4_like(host)
     }
 
     /// A denylist entry covers the host itself and all its subdomains.
@@ -617,5 +644,18 @@ mod tests {
             assert_eq!(serde_json::to_string(&serde_json::from_slice::<Reply>(&s).unwrap()).unwrap(),
                 serde_json::to_string(&reply).unwrap());
         }
+    }
+
+    #[test]
+    fn adversarial_policy_backslash_and_alt_ipv4_bypass() {
+        let deny = vec!["dnb.no".to_string()];
+        // WHATWG/Chrome treats `\` before `@` or path in authority as authority delimiter,
+        // while `host_of` parses up to `/`, `?`, `#`, letting `dnb.no\@evil.com` evade denylist.
+        assert!(!policy::url_allowed(&deny, "https://dnb.no\\@evil.com/login"));
+        assert!(!policy::url_allowed(&deny, "http://localhost\\@evil.com/"));
+        // Alternate IPv4 notations resolved by browsers/libc as 127.0.0.1 bypass is_local.
+        assert!(!policy::url_allowed(&deny, "http://0x7f000001/"));
+        assert!(!policy::url_allowed(&deny, "http://2130706433/"));
+        assert!(!policy::url_allowed(&deny, "http://127.1/"));
     }
 }

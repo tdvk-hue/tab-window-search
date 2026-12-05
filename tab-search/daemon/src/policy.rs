@@ -112,8 +112,17 @@ impl Policy {
         let Some(h) = normalize_host(host) else { return Ok(None) };
         if !self.deny.contains(&h) {
             if let Some(f) = &self.file {
-                let mut file = std::fs::OpenOptions::new().append(true).open(f)?;
-                writeln!(file, "{h}")?;
+                let mut text = match std::fs::read_to_string(f) {
+                    Ok(t) => t,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+                    Err(e) => return Err(e),
+                };
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push_str(&h);
+                text.push('\n');
+                write_private(f, text.as_bytes())?;
             }
             self.deny.push(h.clone());
         }
@@ -238,5 +247,17 @@ mod tests {
         assert!(raw.contains("# Banking and payments"));
         assert!(raw.contains("nordea.no"));
         assert!(!raw.lines().any(|l| l.trim() == "dnb.no"));
+    }
+
+    #[test]
+    fn adversarial_add_without_trailing_newline_corrupts_denylist() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("denylist.txt"), "dnb.no").unwrap();
+        let mut p = Policy::load(dir.path(), dir.path()).unwrap();
+        assert!(!p.allows("https://www.dnb.no/"));
+        p.add("paypal.com").unwrap();
+        let p2 = Policy::load(dir.path(), dir.path()).unwrap();
+        assert!(!p2.allows("https://www.dnb.no/"), "appended line merged into dnb.nopaypal.com");
+        assert!(!p2.allows("https://paypal.com/"), "paypal.com lost after reload");
     }
 }

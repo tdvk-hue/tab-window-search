@@ -17,7 +17,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tab_search_proto::{PROTOCOL_VERSION, Reply, Request, Role, StatusInfo, read_msg, write_msg};
 
-const MAX_CONNECTIONS: usize = 16;
+const MAX_VIEWERS: usize = 16;
+const MAX_SOCKETS: usize = 24;
 const VIEWER_IDLE: Duration = Duration::from_secs(120);
 /// Ordinary changes (new text, screenshots) are saved at most this often.
 const SAVE_DELAY: Duration = Duration::from_secs(180);
@@ -57,6 +58,7 @@ pub struct Shared {
     pub report: Report,
     browser: Mutex<Option<(u64, Writer)>>,
     connections: AtomicUsize,
+    viewers: AtomicUsize,
     next_conn: AtomicU64,
     keyring_busy: AtomicBool,
     keyring_last: Mutex<Option<Instant>>,
@@ -116,6 +118,7 @@ impl Shared {
             report,
             browser: Mutex::new(None),
             connections: AtomicUsize::new(0),
+            viewers: AtomicUsize::new(0),
             next_conn: AtomicU64::new(1),
             keyring_busy: AtomicBool::new(false),
             keyring_last: Mutex::new(None),
@@ -529,6 +532,16 @@ impl Shared {
             }
             _ => return,
         };
+        let _viewer_slot = if role == Role::Viewer {
+            if self.viewers.fetch_add(1, Ordering::SeqCst) >= MAX_VIEWERS {
+                self.viewers.fetch_sub(1, Ordering::SeqCst);
+                let _ = write_msg(&mut *writer.lock().unwrap(), &Reply::Error { code: "busy".into() });
+                return;
+            }
+            Some(Slot(&self.viewers))
+        } else {
+            None
+        };
         let _ = reader.set_read_timeout(if role == Role::Browser { None } else { Some(VIEWER_IDLE) });
         if write_msg(&mut *writer.lock().unwrap(), &Reply::Welcome { version: PROTOCOL_VERSION }).is_err() {
             return;
@@ -580,15 +593,23 @@ impl Shared {
             if peer_uid(&stream) != Some(me) {
                 continue; // dropped: not our user
             }
-            if self.connections.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+            if self.connections.fetch_add(1, Ordering::SeqCst) >= MAX_SOCKETS {
                 self.connections.fetch_sub(1, Ordering::SeqCst);
                 continue;
             }
             let this = self.clone();
             std::thread::spawn(move || {
+                let _guard = Slot(&this.connections);
                 this.connection(stream);
-                this.connections.fetch_sub(1, Ordering::SeqCst);
             });
         }
+    }
+}
+
+struct Slot<'a>(&'a AtomicUsize);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }

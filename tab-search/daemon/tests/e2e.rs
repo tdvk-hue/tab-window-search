@@ -349,3 +349,20 @@ fn second_instance_refuses() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("already running"));
     stop(first);
 }
+
+#[test]
+fn adversarial_idle_viewers_starve_browser_connection() {
+    let env = Env::new();
+    let daemon = env.start(KEY_A);
+    let viewers: Vec<Client> = (0..16).map(|_| env.viewer()).collect();
+    let mut b = UnixStream::connect(env.sock()).unwrap();
+    b.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    write_msg(&mut b, &Request::Hello { version: PROTOCOL_VERSION, role: Role::Browser }).unwrap();
+    let reply: Result<Reply, _> = read_msg(&mut b);
+    drop(viewers);
+    stop(daemon);
+    assert!(
+        matches!(reply, Ok(Reply::Welcome { .. })),
+        "16 idle viewers starved Chrome browser connection: {reply:?}"
+    );
+}

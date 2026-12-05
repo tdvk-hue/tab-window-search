@@ -486,9 +486,9 @@ fn format_compact(n: u64) -> String {
             format!("{v:.1}{suffix}")
         }
     };
-    if n >= 1_000_000_000 {
+    if n >= 999_500_000 {
         fmt(f / 1_000_000_000.0, "B")
-    } else if n >= 1_000_000 {
+    } else if n >= 999_500 {
         fmt(f / 1_000_000.0, "M")
     } else if n >= 1_000 {
         fmt(f / 1_000.0, "K")
@@ -2472,5 +2472,11 @@ mod tests {
         let hits = vec![a, b, c];
         assert_eq!(duplicate_extra_count(&hits), 4);
         assert_eq!(duplicate_tab_ids_to_close(&hits), vec![10, 11, 12]);
+    }
+
+    #[test]
+    fn adversarial_format_compact_rounding_boundary() {
+        assert_eq!(format_compact(999_950), "1M");
+        assert_eq!(format_compact(999_950_000), "1B");
     }
 }

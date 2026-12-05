@@ -165,8 +165,8 @@ impl Index {
                 if out.len() >= MAX_EXPANSIONS {
                     break;
                 }
-                let klen = k.len();
-                if klen + 1 < q.len() || klen > q.len() + 4 || seen.contains(&id) {
+                let klen = k.chars().count();
+                if klen.abs_diff(qlen) > 1 || seen.contains(&id) {
                     continue;
                 }
                 if text::within_distance(q, k, 1) {
@@ -309,5 +309,17 @@ mod tests {
         i.insert(1, ["gamma", "", "", "", "", ""]);
         assert_eq!(i.names.len(), slots);
         assert_eq!(i.search("gamma", 10).len(), 1);
+    }
+
+    #[test]
+    fn adversarial_fuzzy_search_non_ascii_deletion() {
+        let i = idx(&[
+            doc("приве тест", "", ""),
+            doc("日本語", "", ""),
+        ]);
+        // 1 character deletion on multi-byte UTF-8 words: byte lengths differ by 2-3 bytes (> 1),
+        // causing `klen + 1 < q.len()` in expansions() to skip valid distance-1 fuzzy matches.
+        assert_eq!(i.search("привет", 10).len(), 1, "Cyrillic 1-char typo missed");
+        assert_eq!(i.search("日本語語", 10).len(), 1, "CJK 1-char typo missed");
     }
 }

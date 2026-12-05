@@ -185,7 +185,7 @@ fn json_values(text: &str, key: &str) -> Vec<String> {
     while let Some(i) = rest.find(key) {
         rest = &rest[i + key.len()..];
         let mut value = String::new();
-        let mut chars = rest.char_indices();
+        let mut chars = rest.char_indices().peekable();
         let mut end = rest.len();
         while let Some((j, c)) = chars.next() {
             match c {
@@ -197,9 +197,50 @@ fn json_values(text: &str, key: &str) -> Vec<String> {
                     Some((_, 'n')) => value.push(' '),
                     Some((_, 't' | 'r' | 'b' | 'f')) => value.push(' '),
                     Some((_, 'u')) => {
-                        let hex: String = chars.by_ref().take(4).map(|(_, c)| c).collect();
-                        if let Some(c) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                            value.push(c);
+                        let mut hex = String::with_capacity(4);
+                        while hex.len() < 4 {
+                            if let Some(&(_, d)) = chars.peek() {
+                                if d.is_ascii_hexdigit() {
+                                    hex.push(chars.next().unwrap().1);
+                                } else {
+                                    break;
+                                }
+                            } else {
+                                break;
+                            }
+                        }
+                        if hex.len() == 4 {
+                            if let Ok(code) = u32::from_str_radix(&hex, 16) {
+                                if (0xD800..=0xDBFF).contains(&code) {
+                                    let mut low_ok = false;
+                                    let mut look = chars.clone();
+                                    let seq: String = look.by_ref().take(6).map(|(_, c)| c).collect();
+                                    if let Some(low_hex) = seq.strip_prefix("\\u") {
+                                        if low_hex.len() == 4 && low_hex.chars().all(|d| d.is_ascii_hexdigit()) {
+                                            if let Ok(low) = u32::from_str_radix(low_hex, 16) {
+                                                if (0xDC00..=0xDFFF).contains(&low) {
+                                                    for _ in 0..6 {
+                                                        chars.next();
+                                                    }
+                                                    let cp = 0x10000 + (((code - 0xD800) << 10) | (low - 0xDC00));
+                                                    if let Some(ch) = char::from_u32(cp) {
+                                                        value.push(ch);
+                                                        low_ok = true;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if !low_ok {
+                                        value.push('\u{FFFD}');
+                                    }
+                                } else if let Some(ch) = char::from_u32(code) {
+                                    value.push(ch);
+                                }
+                            }
+                        } else {
+                            value.push('u');
+                            value.push_str(&hex);
                         }
                     }
                     Some((_, c)) => value.push(c),
@@ -477,5 +518,17 @@ mod tests {
             && h.detail.ends_with("~/code/tab-search")));
         assert!(valid_id("39e77e59-f810-4d7f-ae39-b6d7a829d66f"));
         assert!(!valid_id("x;rm -rf ~"));
+    }
+
+    #[test]
+    fn adversarial_json_values_surrogate_pair_and_truncated_escape() {
+        assert_eq!(
+            json_values(r#"{"aiTitle":"Ship \uD83D\uDE80 now"}"#, "\"aiTitle\":\""),
+            vec!["Ship 🚀 now"]
+        );
+        assert_eq!(
+            json_values(r#"{"aiTitle":"bad \u12"}{"aiTitle":"next"}"#, "\"aiTitle\":\""),
+            vec!["bad u12", "next"]
+        );
     }
 }

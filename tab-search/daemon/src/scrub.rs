@@ -28,7 +28,7 @@ pub fn parse(url: &str) -> Option<Url<'_>> {
     if scheme != "http" && scheme != "https" {
         return None;
     }
-    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let auth_end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(auth_end);
     let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
     let (host, port) = if hostport.starts_with('[') {
@@ -148,7 +148,9 @@ pub const REDACTED: &str = "[redacted]";
 static CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)[0-9](?:[ -]?[0-9]){12,18}(?-u:\b)").unwrap());
 static FNR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)[0-9]{6} ?[0-9]{5}(?-u:\b)").unwrap());
 static IBAN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:\b)[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]){11,30}(?-u:\b)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:\b)[A-Za-z]{2}[0-9]{2}(?: ?[A-Za-z0-9]){11,30}(?-u:\b)").unwrap());
+static JWT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?-u:\b)eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}(?-u:\b)").unwrap());
 
 fn digits(s: &str) -> Vec<u32> {
     s.chars().filter_map(|c| c.to_digit(10)).collect()
@@ -266,14 +268,39 @@ fn longest_digit_run(b: &[u8]) -> usize {
 }
 
 fn may_have_iban(b: &[u8]) -> bool {
-    b.windows(4).any(|w| w[0].is_ascii_uppercase() && w[1].is_ascii_uppercase() && w[2].is_ascii_digit() && w[3].is_ascii_digit())
+    b.windows(4).any(|w| w[0].is_ascii_alphabetic() && w[1].is_ascii_alphabetic() && w[2].is_ascii_digit() && w[3].is_ascii_digit())
 }
 
 pub fn redact(text: &str) -> String {
-    let t = redact_secrets(text);
+    let jwt_out;
+    let t: &str = if text.as_bytes().windows(3).any(|w| w == b"eyJ") {
+        match JWT.replace_all(text, REDACTED) {
+            std::borrow::Cow::Borrowed(s) => s,
+            std::borrow::Cow::Owned(s) => {
+                jwt_out = s;
+                &jwt_out
+            }
+        }
+    } else {
+        text
+    };
+    let t = redact_secrets(t);
     let t = if may_have_iban(t.as_bytes()) {
         std::borrow::Cow::Owned(IBAN.replace_all(&t, |c: &Captures| {
-            if iban_ok(&c[0]) { REDACTED.to_string() } else { c[0].to_string() }
+            let m = &c[0];
+            if iban_ok(m) {
+                return REDACTED.to_string();
+            }
+            // If trailing prose words (e.g. "no93 8601 1117 947 today") were
+            // swallowed by the greedy spaced match, peel trailing space-groups.
+            let mut cut = m.len();
+            while let Some(sp) = m[..cut].rfind(' ') {
+                cut = sp;
+                if iban_ok(&m[..cut]) {
+                    return format!("{REDACTED}{}", &m[cut..]);
+                }
+            }
+            m.to_string()
         }).into_owned())
     } else {
         t
@@ -369,6 +396,21 @@ mod tests {
     fn leaves_normal_numbers() {
         let t = "Order 1234567890123 shipped"; // fails Luhn
         assert_eq!(redact(t), t);
+    }
+
+    #[test]
+    fn adversarial_redacts_lowercase_iban_and_jwt_payload() {
+        let low = redact("transfer to no93 8601 1117 947 today");
+        assert!(!low.contains("no93"), "lowercase valid IBAN leaked: {low}");
+
+        let jwt = [
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+            "eyJzdWIiOiJ1c2VyMTIzNDUifQ",
+            "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+        ]
+        .join(".");
+        let out = redact(&format!("Authorization: Bearer {jwt}"));
+        assert!(!out.contains("eyJzdWIiOiJ1c2VyMTIzNDUifQ"), "JWT header/payload leaked unredacted: {out}");
     }
 }
 

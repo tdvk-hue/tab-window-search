@@ -458,6 +458,14 @@ fn json_string_end(s: &str, start_after_quote: usize) -> Option<usize> {
     None
 }
 
+fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
+    idx = idx.min(s.len());
+    while idx > 0 && !s.is_char_boundary(idx) {
+        idx -= 1;
+    }
+    idx
+}
+
 fn json_object_after<'a>(src: &'a str, key: &str, max_bytes: usize) -> Option<&'a str> {
     let needle = format!("\"{key}\"");
     let mut off = 0usize;
@@ -487,7 +495,7 @@ fn json_object_after<'a>(src: &'a str, key: &str, max_bytes: usize) -> Option<&'
             continue;
         }
         let start = idx;
-        let limit = (start + max_bytes).min(src.len());
+        let limit = floor_char_boundary(src, start.saturating_add(max_bytes));
         let bytes = src.as_bytes();
         let mut depth = 0i32;
         let mut i = start;
@@ -627,7 +635,7 @@ fn parse_yt_initial_scripts(scripts: &[&str]) -> YtInlineData {
                 for marker in ["like this video along with ", "lik denne videoen sammen med "] {
                     if let Some(pos) = raw.find(marker) {
                         let tail = &raw[pos + marker.len()..];
-                        let end = tail.find('"').unwrap_or_else(|| tail.len().min(40));
+                        let end = tail.find('"').unwrap_or_else(|| floor_char_boundary(tail, 40));
                         if let Some(n) = parse_count(&tail[..end]) {
                             return Some(n);
                         }
@@ -1127,5 +1135,21 @@ mod tests {
         let parsed2 = parse_yt_initial_scripts(&[short_player, label_initial]);
         assert_eq!(parsed2.duration.as_deref(), Some("1:35"));
         assert_eq!(parsed2.likes, Some(1_234));
+    }
+
+    #[test]
+    fn adversarial_yt_video_details_multibyte_utf8_at_64k_boundary_no_panic() {
+        let prefix = r#"var ytInitialPlayerResponse = {"videoDetails":{"title":"ok","shortDescription":""#;
+        let open_brace = prefix.find(r#"{"title""#).unwrap();
+        let pad_len = 65_536 - (prefix.len() - open_brace) - 1;
+        let script = format!("{prefix}{}ø{}\" }};", "a".repeat(pad_len), "b".repeat(16));
+        let parsed = parse_yt_initial_scripts(&[&script]);
+        assert_eq!(parsed.title.as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn adversarial_yt_like_marker_multibyte_utf8_at_40_boundary_no_panic() {
+        let script = format!("var ytInitialData = {{like this video along with {}øøø}};", "a".repeat(39));
+        let _ = parse_yt_initial_scripts(&[&script]);
     }
 }
