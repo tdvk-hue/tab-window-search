@@ -9,8 +9,8 @@
 //! - on YouTube watch pages, the recommendations column (so a video isn't
 //!   found by the names of *other* videos), and the player's own text
 //!   (clock, captions, menus).
-//! The whole page is skipped (sensitive) when it shows a password, card or
-//! one-time-code field.
+//! The whole page is skipped (sensitive) when it shows a card-number or
+//! one-time-code field (they show real digits; password fields show dots).
 //!
 //! When: once the page is idle, again after in-page navigation (YouTube,
 //! SPAs), and a few times in the first minute for lazy-loaded content. At
@@ -41,9 +41,10 @@ const SKIP_TAGS: &[&str] = &[
     "YTD-WATCH-NEXT-SECONDARY-RESULTS-RENDERER", "YTD-POPUP-CONTAINER",
 ];
 
-const SENSITIVE: &str = "input[type=password], input[autocomplete^='cc-'], \
-    input[autocomplete='one-time-code'], input[autocomplete='current-password'], \
-    input[autocomplete='new-password'], input[name*='cvc' i], input[name*='cardnumber' i]";
+/// Fields that show real digits on screen: card numbers and one-time codes.
+/// Password fields only ever show dots, so login pages are not skipped.
+const SENSITIVE: &str = "input[autocomplete^='cc-'], input[autocomplete='one-time-code'], \
+    input[name*='cvc' i], input[name*='cardnumber' i]";
 
 #[wasm_bindgen]
 extern "C" {
@@ -1020,7 +1021,7 @@ pub fn content_main() {
     }
 
     // From the service worker: re-read after an in-page navigation, or
-    // "check" right before a screenshot (is a password/card field showing?).
+    // "check" right before a screenshot (is a card or one-time-code field showing?).
     let cb = Closure::<dyn FnMut(JsValue, JsValue, JsValue) -> JsValue>::new(|msg: JsValue, _sender: JsValue, respond: JsValue| {
         match get(&msg, "type").as_string().as_deref() {
             Some("check") => {

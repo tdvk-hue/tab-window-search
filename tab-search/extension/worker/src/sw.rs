@@ -627,7 +627,7 @@ async fn capture(tab_id: i64, window_id: i64) -> Result<(), JsValue> {
         return Ok(());
     }
     // Default deny: ask the page itself, right now, whether it shows a
-    // password/card/one-time-code field. No answer (no content script, a
+    // card-number or one-time-code field. No answer (no content script, a
     // denied site, an error) means no screenshot.
     let check = obj(&[("type", "check".into())]);
     let answer = acall(&["tabs"], "sendMessage", &[&JsValue::from(tab_id as f64), &check]).await.ok();
