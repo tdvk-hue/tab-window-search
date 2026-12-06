@@ -651,6 +651,9 @@ struct State {
     glass: RefCell<Option<Rc<Glass>>>,
     /// Live previews (shell-side clones) for tabs Chrome is showing.
     live: RefCell<Option<Rc<Live>>>,
+    /// Chrome window id → shell window id, learned when titles matched, so
+    /// a preview survives a title that changes or was shortened/redacted.
+    live_windows: RefCell<HashMap<i64, u64>>,
 }
 
 #[derive(Clone, Default)]
@@ -1969,40 +1972,57 @@ impl App {
     /// toolbar; nothing is captured. Other tabs keep their screenshot.
     fn update_live(&self, hits: &[Hit]) {
         let Some(live) = self.live.borrow().clone() else { return };
-        live.set(Vec::new());
-        let Some(shell) = self.shell.borrow().clone() else { return };
-        let wanted: Vec<(String, String, f64)> = hits
+        let wanted: Vec<(String, i64, String, f64)> = hits
             .iter()
             .filter(|h| h.active && !h.discarded)
             .map(|h| {
                 let t = if h.tab_title.is_empty() { &h.title } else { &h.tab_title };
-                (h.key.clone(), page_part(&display::clean(t, 500)), h.content_top)
+                (h.key.clone(), h.window_id, page_part(&display::clean(t, 500)), h.content_top)
             })
             .collect();
+        // Cards were just rebuilt: put the previews on the new cards right
+        // away from what we already know, so they don't blink out while
+        // the shell is asked for the window list.
+        let targets = self.live_targets(&wanted);
+        live.set_with_holes(targets);
+        let Some(shell) = self.shell.borrow().clone() else { return };
         if wanted.is_empty() {
             return;
         }
+        let chrome_windows = self.all_hits.borrow().iter().map(|h| h.window_id).collect::<std::collections::HashSet<_>>().len();
         let this = self.clone();
         let generation = self.generation.get();
         shell.list(move |wins| {
             if this.generation.get() != generation || !this.shown.get() {
                 return;
             }
-            let pictures = this.pictures.borrow();
-            let holes_map = this.holes.borrow();
-            let targets = wanted
-                .iter()
-                .filter_map(|(key, title, crop)| {
-                    let w = wins.iter().find(|w| {
-                        // YouTube's "(3) " count comes and goes: compare without it.
-                        !w.minimized && is_chrome(w) && page_part(&w.title) == *title
-                    })?;
-                    let holes = holes_map.get(key).cloned().unwrap_or_default();
-                    Some((pictures.get(key)?.clone().upcast::<gtk::Widget>(), w.id, *crop, holes))
-                })
-                .collect();
+            let chrome: Vec<(u64, String)> =
+                wins.iter().filter(|w| !w.minimized && is_chrome(w)).map(|w| (w.id, page_part(&w.title))).collect();
+            let want: Vec<(i64, String)> = wanted.iter().map(|(_, w, t, _)| (*w, t.clone())).collect();
+            let found = match_windows(&want, &chrome, &this.live_windows.borrow(), chrome_windows);
+            *this.live_windows.borrow_mut() = found;
+            let targets = this.live_targets(&wanted);
+            #[cfg(debug_assertions)]
+            if std::env::var_os("TAB_SEARCH_UI_DEBUG").is_some() {
+                eprintln!("debug: live {} of {} visible tabs ({} chrome windows)", targets.len(), wanted.len(), chrome.len());
+            }
             live.set_with_holes(targets);
         });
+    }
+
+    /// Live targets for the cards of these tabs whose Chrome window is known.
+    fn live_targets(&self, wanted: &[(String, i64, String, f64)]) -> Vec<(gtk::Widget, u64, f64, Vec<(gtk::Widget, f64)>)> {
+        let pictures = self.pictures.borrow();
+        let holes_map = self.holes.borrow();
+        let map = self.live_windows.borrow();
+        wanted
+            .iter()
+            .filter_map(|(key, win, _, crop)| {
+                let id = *map.get(win)?;
+                let holes = holes_map.get(key).cloned().unwrap_or_default();
+                Some((pictures.get(key)?.clone().upcast::<gtk::Widget>(), id, *crop, holes))
+            })
+            .collect()
     }
 
     fn execute_enter(&self, mode: PendingEnter) {
@@ -2230,6 +2250,81 @@ fn page_part(window_title: &str) -> String {
     t.to_string()
 }
 
+/// Pairs Chrome windows (by the title of the tab they show) with shell
+/// windows. In order: same title; the same title allowing for what
+/// tab-searchd changed in it (cut at 300 characters with "…", parts
+/// replaced by "[redacted]"); the window this Chrome window was paired with
+/// before (its title changed since); and, when every Chrome window is
+/// accounted for, the one window left for the one tab left.
+fn match_windows(
+    wanted: &[(i64, String)],
+    chrome: &[(u64, String)],
+    before: &HashMap<i64, u64>,
+    chrome_windows: usize,
+) -> HashMap<i64, u64> {
+    let mut found: HashMap<i64, u64> = HashMap::new();
+    let mut taken: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    type Rule = fn(&str, &str) -> bool;
+    let rules: [Rule; 2] = [|a, b| a == b, title_matches];
+    for rule in rules {
+        for (win, title) in wanted {
+            if found.contains_key(win) {
+                continue;
+            }
+            let hits: Vec<u64> = chrome.iter().filter(|(id, t)| !taken.contains(id) && rule(title, t)).map(|(id, _)| *id).collect();
+            if let [id] = hits.as_slice() {
+                found.insert(*win, *id);
+                taken.insert(*id);
+            }
+        }
+    }
+    for (win, _) in wanted {
+        if found.contains_key(win) {
+            continue;
+        }
+        if let Some(id) = before.get(win).filter(|id| !taken.contains(id) && chrome.iter().any(|(c, _)| c == *id)) {
+            found.insert(*win, *id);
+            taken.insert(*id);
+        }
+    }
+    let left: Vec<&i64> = wanted.iter().map(|(w, _)| w).filter(|w| !found.contains_key(w)).collect();
+    let free: Vec<u64> = chrome.iter().map(|(id, _)| *id).filter(|id| !taken.contains(id)).collect();
+    if let ([win], [id]) = (left.as_slice(), free.as_slice()) {
+        if chrome.len() == chrome_windows {
+            found.insert(**win, *id);
+        }
+    }
+    found
+}
+
+/// Whether a page title as tab-searchd keeps it fits a live window title:
+/// it may be cut ("…" at the end) and have parts replaced by "[redacted]".
+fn title_matches(stored: &str, actual: &str) -> bool {
+    if stored == actual {
+        return true;
+    }
+    let (stored, cut) = match stored.strip_suffix('…') {
+        Some(s) => (s.trim_end(), true),
+        None => (stored, false),
+    };
+    let parts: Vec<&str> = stored.split("[redacted]").collect();
+    if parts.len() == 1 {
+        return cut && stored.chars().count() >= 20 && actual.starts_with(stored);
+    }
+    let Some(mut rest) = actual.strip_prefix(parts[0]) else { return false };
+    for (i, p) in parts.iter().enumerate().skip(1) {
+        let last = i == parts.len() - 1;
+        if last && !cut {
+            return rest.len() > p.len() && rest.ends_with(p);
+        }
+        // A redacted piece is never empty.
+        let skip = rest.chars().next().map_or(0, char::len_utf8);
+        let Some(at) = rest[skip..].find(p) else { return false };
+        rest = &rest[skip + at + p.len()..];
+    }
+    true
+}
+
 /// Polls until Chrome has switched, then raises its window. In order: the
 /// window showing our tab's title (count prefix ignored), a new window
 /// (Gather), or the one window whose title changed. On the last try, a
@@ -2306,9 +2401,10 @@ fn main() -> glib::ExitCode {
 mod tests {
     use super::{
         UiPrefs, YtSort, duplicate_extra_count, duplicate_tab_ids_to_close, format_compact,
-        format_prefs, is_started_video, page_part, parse_prefs, sort_youtube, url_has_nonzero_t,
-        yt_combo_score,
+        format_prefs, is_started_video, match_windows, page_part, parse_prefs, sort_youtube, title_matches,
+        url_has_nonzero_t, yt_combo_score,
     };
+    use std::collections::HashMap;
     use tab_search_proto::Hit;
 
     fn sample_hit(id: i64, views: Option<u64>, likes: Option<u64>) -> Hit {
@@ -2338,6 +2434,39 @@ mod tests {
             content_top: 0.0,
             last_accessed: id as f64,
         }
+    }
+
+    #[test]
+    fn title_matches_allows_cut_and_redacted() {
+        assert!(title_matches("Order 4111 1111 - Shop", "Order 4111 1111 - Shop"));
+        assert!(title_matches("Card [redacted] - Bank", "Card 4111 1111 1111 1111 - Bank"));
+        assert!(title_matches("[redacted] receipt", "eyJhbGciOi.abcdefgh.ijklmnop receipt"));
+        assert!(title_matches("A very long page title that was cut…", "A very long page title that was cut short by the daemon"));
+        assert!(!title_matches("Card [redacted] - Bank", "Card - Bank"));
+        assert!(!title_matches("Short…", "Short and different"));
+        assert!(!title_matches("Inbox", "Inbox (2)"));
+        assert!(title_matches("Æøå [redacted] ø", "Æøå 12345678901 ø"));
+    }
+
+    #[test]
+    fn match_windows_by_title_then_memory_then_last_left() {
+        let none = HashMap::new();
+        // Same title.
+        let m = match_windows(&[(1, "A".into()), (2, "B".into())], &[(10, "B".into()), (11, "A".into())], &none, 2);
+        assert_eq!((m[&1], m[&2]), (11, 10));
+        // Title changed since: the window it was paired with before.
+        let before = HashMap::from([(1, 11u64)]);
+        let m = match_windows(&[(1, "Agent working…x".into()), (2, "B".into())], &[(10, "B".into()), (11, "Agent done".into())], &before, 2);
+        assert_eq!(m[&1], 11);
+        // Nothing known: one tab and one window left, every Chrome window known.
+        let m = match_windows(&[(1, "Google Antigravity".into()), (2, "B".into())], &[(10, "B".into()), (11, "New chat".into())], &none, 2);
+        assert_eq!(m[&1], 11);
+        // An extra Chrome window we know nothing about (DevTools…): don't guess.
+        let m = match_windows(&[(1, "X".into())], &[(11, "Y".into())], &none, 2);
+        assert!(m.is_empty());
+        // Two windows with the same title: ambiguous, don't guess.
+        let m = match_windows(&[(1, "Same".into())], &[(10, "Same".into()), (11, "Same".into())], &none, 3);
+        assert!(m.is_empty());
     }
 
     #[test]
