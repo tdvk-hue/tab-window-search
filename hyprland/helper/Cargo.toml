@@ -1,0 +1,14 @@
+[package]
+name = "tws-hypr-helper"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Hyprland stand-in for the GNOME Shell extension: owns local.AiLauncher.Windows"
+
+[dependencies]
+gio = "0.22"
+glib = "0.22"
+gdk-pixbuf = "0.22"
+serde_json = "1"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }

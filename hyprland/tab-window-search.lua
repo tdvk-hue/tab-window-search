@@ -1,0 +1,30 @@
+-- Tab & Window Search on Hyprland / Omarchy.
+-- Installed to ~/.config/hypr/tab-window-search.lua and loaded from hyprland.lua.
+
+-- Both pop-ups are see-through, screen-sized overlays: no tiling, border or shadow.
+o.window("^(local\\.ai\\.launcher|local\\.tab\\.search)$", {
+  float = true,
+  size = { "monitor_w", "monitor_h" },
+  move = { 0, 0 },
+  border_size = 0,
+  rounding = 0,
+  no_shadow = true,
+  no_anim = true,
+  no_dim = true,
+})
+
+local tabs = "gdbus call --session --dest local.tab.search --object-path /local/tab/search --method org.freedesktop.Application.Activate {}"
+
+-- AI Launcher: Super+Alt+A and the Copilot key (it sends Super+Shift+F23).
+o.bind("SUPER + ALT + A", "AI Launcher", "ai-launcher")
+o.bind("SUPER + SHIFT + F23", "AI Launcher", "ai-launcher")
+-- Tab search: Super+Shift+A (was Omarchy's ChatGPT shortcut; ChatGPT is in the
+-- AI Launcher) and the laptop's Settings key (XF86Launch1).
+o.rebind("SUPER + SHIFT + A", "Tab search", tabs)
+o.bind("XF86Launch1", "Tab search", tabs)
+
+-- Keep the launcher loaded so it opens instantly.
+hl.on("hyprland.start", function()
+  hl.exec_cmd("ai-launcher --background")
+  hl.exec_cmd("tab-search-ui --background")
+end)

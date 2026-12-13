@@ -73,6 +73,10 @@ window.shell-popup, window.shell-popup > *:not(.panel) { background: transparent
 }
 /* With the shell's blur behind it the tint can be lighter. */
 .panel.glass { background-color: rgba(22, 22, 27, 0.74); }
+/* Hyprland: GTK asks the compositor for blur only under a backdrop-filter,
+   so every pane that has glass asks here. On GNOME the shell extension draws
+   the glass itself and this is not used. */
+.glass { backdrop-filter: blur(20px); }
 /* Search field: same as the AI Launcher's search bar (40 px, 18 px
    radius, 14 px text, soft white focus border, no blue ring). */
 entry.shell-search, searchentry.shell-search {

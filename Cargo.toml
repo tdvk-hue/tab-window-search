@@ -4,6 +4,7 @@ resolver = "3"
 members = [
     "shared/shell-kit",
     "ai-launcher/launcher",
+    "hyprland/helper",
     "tab-search/proto",
     "tab-search/harden",
     "tab-search/daemon",
