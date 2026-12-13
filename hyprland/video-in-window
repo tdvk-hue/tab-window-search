@@ -1,0 +1,19 @@
+#!/bin/sh
+# Video-only, in place: the focused window drops its own bars and shows just its
+# content, staying where it is in the layout (no real full screen). On a YouTube
+# tab the video is also told to fill the window. Run again to go back.
+active=$(hyprctl activewindow -j)
+address=$(printf '%s' "$active" | jq -r '.address // empty')
+[ -n "$address" ] || exit 0
+state() { hyprctl dispatch "hl.dsp.window.fullscreen_state({ internal = 0, client = $1, window = 'address:$address' })" >/dev/null; }
+if [ "$(printf '%s' "$active" | jq -r '.fullscreenClient // 0')" = 2 ]; then
+    state 0
+    exit 0
+fi
+state 2
+case "$(printf '%s' "$active" | jq -r '.title // ""')" in
+*"YouTube"*)
+    sleep 0.25   # let the browser take the new state in first
+    hyprctl dispatch "hl.dsp.send_shortcut({ mods = '', key = 'F', window = 'address:$address' })" >/dev/null
+    ;;
+esac

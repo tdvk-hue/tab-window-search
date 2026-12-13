@@ -1,0 +1,21 @@
+#!/bin/sh
+# Updates our copy of the Exposé plugin: takes the author's newest version and
+# puts our own changes (branch "ours") back on top. If a change of ours no
+# longer fits, nothing is changed and it says so.
+set -eu
+cd "$HOME/.config/omarchy/plugins/expose.window-overview"
+git fetch -q upstream
+main=$(git symbolic-ref -q --short refs/remotes/upstream/HEAD 2>/dev/null || echo upstream/main)
+before=$(git rev-parse HEAD)
+if ! git -c user.name=local -c user.email=local@localhost rebase -q "$main" ours; then
+    git rebase --abort
+    echo "expose-update: our changes do not fit the new version; nothing was changed. Ask Claude to fit them." >&2
+    exit 1
+fi
+if [ "$(git rev-parse HEAD)" = "$before" ]; then
+    echo "expose-update: already up to date"
+    exit 0
+fi
+git remote get-url origin >/dev/null 2>&1 && git push -q --force-with-lease origin ours || true
+omarchy restart shell >/dev/null 2>&1 || true
+echo "expose-update: updated, our changes are back on top"

@@ -26,6 +26,12 @@ o.rebind("SUPER + SHIFT + A", "Tab search", tabs)
 o.bind("XF86Launch1", "Tab search", tabs)
 
 -- Keep the launcher loaded so it opens instantly.
+-- Video-only, in place: Super+Ctrl+F hides the window's own bars and, on
+-- YouTube, lets the video fill the window where it sits. Again to go back.
+-- (Replaces Omarchy's "Tiled full screen" on the same keys, which does the
+-- first half only.)
+o.rebind("SUPER + CTRL + F", "Video only, in place", "video-in-window")
+
 hl.on("hyprland.start", function()
   hl.exec_cmd("ai-launcher --background")
   hl.exec_cmd("tab-search-ui --background")

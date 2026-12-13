@@ -157,6 +157,86 @@ fn call(req: Request) -> Result<Reply, String> {
     client()?.call(&req).map_err(|e| e.to_string())
 }
 
+/// The tabs that are playing sound, as JSON, for other programs of the user
+/// (the window overview shows them as cards). Each tab's picture is written
+/// to a user-only folder in the runtime dir (RAM, gone at logout); pictures of
+/// tabs that stopped playing are removed.
+fn playing() -> Result<(), String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let mut c = client()?;
+    let hits = c.list(200).map_err(|e| e.to_string())?;
+    let dir = tab_search_proto::runtime_dir().with_file_name("tab-search-playing");
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
+    let mut keep = Vec::new();
+    let mut out = Vec::new();
+    for h in hits.iter().filter(|h| h.audible && !h.muted) {
+        let mut picture = None;
+        if h.has_thumbnail {
+            let name = format!("{}-{}.jpg", h.tab_id, h.thumb_rev);
+            let path = dir.join(&name);
+            if !path.exists() {
+                if let Ok(Reply::Thumbnail { image_base64: Some(b64) }) = c.call(&Request::Thumbnail { key: h.key.clone() }) {
+                    if let Some(bytes) = base64_decode(&b64) {
+                        let tmp = dir.join(format!(".{name}.tmp"));
+                        let written = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)
+                            .and_then(|mut f| std::io::Write::write_all(&mut f, &bytes))
+                            .and_then(|_| std::fs::rename(&tmp, &path));
+                        if written.is_err() {
+                            let _ = std::fs::remove_file(&tmp);
+                        }
+                    }
+                }
+            }
+            if path.exists() {
+                keep.push(name);
+                picture = Some(path.to_string_lossy().into_owned());
+            }
+        }
+        out.push(serde_json::json!({
+            "tab_id": h.tab_id,
+            "title": display::clean(&h.title, 200),
+            "tab_title": display::clean(&h.tab_title, 200),
+            "channel": h.channel.as_deref().map(|c| display::clean(c, 80)),
+            "site": display::clean(&h.site, 80),
+            "front": h.active,
+            "picture": picture,
+        }));
+    }
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            if !keep.iter().any(|k| e.file_name() == k.as_str()) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    println!("{}", serde_json::Value::Array(out));
+    Ok(())
+}
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in s.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
 fn print_hits(hits: &[tab_search_proto::Hit]) {
     if hits.is_empty() {
         println!("nothing found");
@@ -298,6 +378,15 @@ fn main() -> ExitCode {
             Reply::Status { status } => println!("{}", serde_json::to_string_pretty(&status).unwrap()),
             r => println!("{r:?}"),
         }),
+        Some("playing") => playing(),
+        Some("open") if args.len() == 2 && args[1].parse::<i64>().is_ok() => {
+            match call(Request::Activate { tab_id: args[1].parse().unwrap() }) {
+                Ok(Reply::ActivateTab { .. }) | Ok(Reply::Ok) => Ok(()),
+                Ok(Reply::Error { code }) => Err(code),
+                Ok(r) => Err(format!("unexpected reply {r:?}")),
+                Err(e) => Err(e),
+            }
+        }
         Some("doctor") => doctor(),
         Some("forget") if args.len() == 2 => simple(Request::ForgetSite { host: args[1].clone() }, "forgotten; never indexed again"),
         Some("allow") if args.len() == 2 => simple(Request::AllowSite { host: args[1].clone() }, "allowed; removed from denylist"),
@@ -309,7 +398,7 @@ fn main() -> ExitCode {
         Some("covers") if args.len() == 2 && args[1] == "off" => simple(Request::SetYoutubeCovers { enabled: false }, "YouTube covers disabled (no network)"),
         Some("wipe") => simple(Request::Wipe, "everything deleted (RAM, snapshot, keyring key)"),
         _ => {
-            eprintln!("usage: tab-searchd [run | search WORDS… | list | status | doctor | forget HOST | allow HOST | pause | resume | read-unread | cancel-read | covers on|off | wipe]");
+            eprintln!("usage: tab-searchd [run | search WORDS… | list | playing | open TAB_ID | status | doctor | forget HOST | allow HOST | pause | resume | read-unread | cancel-read | covers on|off | wipe]");
             return ExitCode::from(64);
         }
     };

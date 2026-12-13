@@ -74,6 +74,8 @@ cp -r tab-search/extension/dist/. "$EXTDIR/"
 
 echo "== Hyprland rules and shortcuts"
 HYPR="$HOME/.config/hypr"
+install -m 755 hyprland/video-in-window "$BIN/video-in-window"
+install -m 755 hyprland/expose-update "$BIN/expose-update"
 install -m 644 hyprland/tab-window-search.lua "$HYPR/tab-window-search.lua"
 if ! grep -q 'require("hypr.tab-window-search")' "$HYPR/hyprland.lua"; then
     cp "$HYPR/hyprland.lua" "$HYPR/hyprland.lua.bak.$(date +%s)"
