@@ -33,6 +33,9 @@ pub struct Win {
     pub title: String,
     pub minimized: bool,
     pub order: i64,
+    /// Logical position and size on its monitor's layout.
+    pub at: (f64, f64),
+    pub size: (f64, f64),
 }
 
 /// Mapped windows, most recently used first.
@@ -49,6 +52,8 @@ pub fn windows() -> Vec<Win> {
                 title: w["title"].as_str().unwrap_or("").to_owned(),
                 minimized: w["hidden"].as_bool().unwrap_or(false) || workspace == "special:minimized",
                 order: w["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
+                at: (w["at"][0].as_f64().unwrap_or(0.0), w["at"][1].as_f64().unwrap_or(0.0)),
+                size: (w["size"][0].as_f64().unwrap_or(0.0), w["size"][1].as_f64().unwrap_or(0.0)),
             })
         })
         .collect();

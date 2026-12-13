@@ -2,10 +2,11 @@
 //! `local.AiLauncher.Windows` and answers the AI Launcher and Tab Search with
 //! Hyprland's window list, focus, close and window pictures.
 //!
-//! Not done here, because Hyprland does it itself or cannot:
+//! Not done here, because Hyprland does it itself:
 //!   SetGlass  blur comes from Hyprland window rules (hyprland/tab-window-search.lua)
-//!   SetLive   no compositor-side live clones; cards keep their pictures
+//!   (nothing else: live previews are drawn by live.rs)
 mod hypr;
+mod live;
 mod sessions;
 mod toplevels;
 
@@ -152,6 +153,28 @@ fn scale(raw: &Path, path: &Path, max_width: u32, max_height: u32) -> Result<Str
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Shows these windows live over the caller's cards; empty clears them.
+fn set_live(caller: &'static str, items: Vec<live::Item>) {
+    let Some(overlay) = live::Overlay::get() else { return };
+    let mut origin = (0.0, 0.0);
+    let mut windows = Vec::new();
+    if !items.is_empty() {
+        let all = hypr::windows();
+        if let Some(own) = all.iter().find(|w| w.class == caller) {
+            origin = own.at;
+        }
+        let tops = toplevels::list();
+        for w in all.iter().filter(|w| !own_window(&w.class) && !w.minimized) {
+            if items.iter().any(|i| i.0 == w.id) {
+                if let Some(t) = tops.iter().find(|t| t.app_id == w.class && t.title == w.title) {
+                    windows.push((w.id, t.identifier.clone(), w.size.1));
+                }
+            }
+        }
+    }
+    overlay.set(caller, items, origin, windows);
+}
+
 fn method_call(bus: &gio::DBusConnection, sender: Option<&str>, method: &str, params: &glib::Variant, invocation: gio::DBusMethodInvocation) {
     let tabs = matches!(method, "List" | "SetGlass" | "SetLive" | "Activate");
     if !allowed(bus, sender, tabs) {
@@ -168,7 +191,13 @@ fn method_call(bus: &gio::DBusConnection, sender: Option<&str>, method: &str, pa
             let sessions = STATE.with_borrow(|s| s.sessions.list());
             invocation.return_value(Some(&(sessions,).to_variant()));
         }
-        "SetGlass" | "SetLive" => invocation.return_value(None),
+        "SetGlass" => invocation.return_value(None),
+        "SetLive" => {
+            let Some((items,)) = params.get::<(Vec<live::Item>,)>() else { return fail(invocation, "bad arguments") };
+            let caller = if name_owner(bus, LAUNCHER_ID).as_deref() == sender { LAUNCHER_ID } else { TABS_ID };
+            set_live(caller, items);
+            invocation.return_value(None);
+        }
         "Activate" | "Close" => {
             let Some((id,)) = params.get::<(u64,)>() else { return fail(invocation, "bad arguments") };
             let ok = if method == "Activate" { hypr::activate(id) } else { hypr::close(id) };
@@ -282,6 +311,10 @@ fn main() {
             quit.quit();
         },
     );
+
+    for id in [LAUNCHER_ID, TABS_ID] {
+        gio::bus_watch_name(gio::BusType::Session, id, gio::BusNameWatcherFlags::NONE, |_, _, _| {}, move |_, _| set_live(id, Vec::new()));
+    }
 
     let context = glib::MainContext::default();
     std::thread::spawn(move || {
