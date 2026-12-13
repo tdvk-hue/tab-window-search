@@ -153,24 +153,35 @@ fn scale(raw: &Path, path: &Path, max_width: u32, max_height: u32) -> Result<Str
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// (id, Wayland identifier, logical height) of these windows. A window is
+/// found by class and title; when its title is just changing, by class alone
+/// if that leaves one candidate.
+fn resolve(ids: &[u64]) -> Vec<(u64, String, f64)> {
+    let all = hypr::windows();
+    let tops = toplevels::list();
+    let mut found = Vec::new();
+    for w in all.iter().filter(|w| ids.contains(&w.id) && !own_window(&w.class) && !w.minimized) {
+        let exact = tops.iter().find(|t| t.app_id == w.class && t.title == w.title);
+        let same_class: Vec<_> = tops.iter().filter(|t| t.app_id == w.class).collect();
+        let top = exact.or(if same_class.len() == 1 { Some(same_class[0]) } else { None });
+        if let Some(t) = top {
+            found.push((w.id, t.identifier.clone(), w.size.1));
+        }
+    }
+    found
+}
+
 /// Shows these windows live over the caller's cards; empty clears them.
 fn set_live(caller: &'static str, items: Vec<live::Item>) {
     let Some(overlay) = live::Overlay::get() else { return };
     let mut origin = (0.0, 0.0);
     let mut windows = Vec::new();
     if !items.is_empty() {
-        let all = hypr::windows();
-        if let Some(own) = all.iter().find(|w| w.class == caller) {
+        if let Some(own) = hypr::windows().iter().find(|w| w.class == caller) {
             origin = own.at;
         }
-        let tops = toplevels::list();
-        for w in all.iter().filter(|w| !own_window(&w.class) && !w.minimized) {
-            if items.iter().any(|i| i.0 == w.id) {
-                if let Some(t) = tops.iter().find(|t| t.app_id == w.class && t.title == w.title) {
-                    windows.push((w.id, t.identifier.clone(), w.size.1));
-                }
-            }
-        }
+        let ids: Vec<u64> = items.iter().map(|i| i.0).collect();
+        windows = resolve(&ids);
     }
     overlay.set(caller, items, origin, windows);
 }
@@ -315,6 +326,18 @@ fn main() {
     for id in [LAUNCHER_ID, TABS_ID] {
         gio::bus_watch_name(gio::BusType::Session, id, gio::BusNameWatcherFlags::NONE, |_, _, _| {}, move |_, _| set_live(id, Vec::new()));
     }
+
+    // A window whose Wayland name was not found when its card was set (its
+    // title was changing) is looked for again until it is.
+    glib::timeout_add_local(std::time::Duration::from_millis(400), || {
+        if let Some(overlay) = live::Overlay::existing() {
+            let missing = overlay.unresolved();
+            if !missing.is_empty() {
+                overlay.add_windows(resolve(&missing));
+            }
+        }
+        glib::ControlFlow::Continue
+    });
 
     let context = glib::MainContext::default();
     std::thread::spawn(move || {

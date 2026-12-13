@@ -152,6 +152,34 @@ impl Overlay {
         }
     }
 
+    /// Windows some card shows that are not being captured yet (their
+    /// Wayland name was not found when the cards were set).
+    pub fn unresolved(&self) -> Vec<u64> {
+        let targets = self.targets.0.lock().unwrap();
+        let mut ids: Vec<u64> = self.groups.borrow().values().flat_map(|g| g.items.iter().map(|i| i.0)).collect();
+        ids.retain(|id| !targets.iter().any(|(t, _)| t == id));
+        ids.dedup();
+        ids
+    }
+
+    /// Starts capturing windows found after the cards were set.
+    pub fn add_windows(&self, windows: Vec<(u64, String, f64)>) {
+        let (lock, wake) = &*self.targets;
+        let mut targets = lock.lock().unwrap();
+        for (id, identifier, height) in windows {
+            self.heights.borrow_mut().insert(id, height);
+            if !targets.iter().any(|(t, _)| *t == id) {
+                targets.push((id, identifier));
+            }
+        }
+        wake.notify_all();
+    }
+
+    /// The overlay if it has been made.
+    pub fn existing() -> Option<Rc<Overlay>> {
+        OVERLAY.with_borrow(|o| o.clone())
+    }
+
     fn start(self: &Rc<Self>) {
         if self.started.replace(true) {
             return;
